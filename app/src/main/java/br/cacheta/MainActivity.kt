@@ -1,8 +1,16 @@
 package br.cacheta
 
+import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
+import android.bluetooth.BluetoothAdapter
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -10,6 +18,8 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.text.InputFilter
+import android.text.InputType
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -17,7 +27,9 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.EditText
 import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -29,6 +41,7 @@ import br.cacheta.regras.Naipe
 import br.cacheta.regras.Partida
 import br.cacheta.regras.Regras
 import br.cacheta.regras.Resultado
+import br.cacheta.rede.SalaBluetooth
 
 /**
  * Tela do jogo: você contra o computador.
@@ -74,6 +87,26 @@ class MainActivity : Activity() {
     private lateinit var menu: LinearLayout
     private lateinit var telaDeJogo: LinearLayout
 
+    // Bluetooth
+    private lateinit var telaBluetooth: LinearLayout
+    private lateinit var tvTituloBt: TextView
+    private lateinit var etNome: EditText
+    private lateinit var tvBtStatus: TextView
+    private lateinit var btnCriar: Button
+    private lateinit var btnBuscar: Button
+    private lateinit var areaBusca: LinearLayout
+    private lateinit var listaDeAparelhos: LinearLayout
+    private lateinit var tvSala: TextView
+    private lateinit var tvMensagem: TextView
+    private lateinit var btnTeste: Button
+    private lateinit var btnSairBt: Button
+    private var sala: SalaBluetooth? = null
+    private var conectando = false
+    private var contadorDeTeste = 0
+    private var acaoPendente: (() -> Unit)? = null
+    private var receptor: BroadcastReceiver? = null
+    private val botoesDeAparelho = HashMap<String, Button>()
+
     private val humano get() = partida.jogadores[0]
     private val computador get() = partida.jogadores[1]
 
@@ -87,6 +120,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        pararBluetooth()
         handler.removeCallbacksAndMessages(null)
         voz.encerrar()
         super.onDestroy()
@@ -100,7 +134,10 @@ class MainActivity : Activity() {
         }
         AlertDialog.Builder(this)
             .setMessage("Deseja voltar ao menu?")
-            .setPositiveButton("Sim") { _, _ -> mostrarMenu() }
+            .setPositiveButton("Sim") { _, _ ->
+                pararBluetooth()
+                mostrarMenu()
+            }
             .setNegativeButton("Não", null)
             .show()
     }
@@ -166,12 +203,18 @@ class MainActivity : Activity() {
         val btnCacheta = botaoAcao("Jogar cacheta, com coringa") { iniciarJogo(true) }
         val btnPife = botaoAcao("Jogar pife, sem coringa") { iniciarJogo(false) }
 
+        val btnBluetooth = botaoAcao("Jogar pelo Bluetooth, com amigos") { abrirBluetooth() }
+
         menu = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(tvTituloMenu)
             addView(btnCacheta)
             addView(btnPife)
+            addView(btnBluetooth)
         }
+
+        telaBluetooth = montarTelaBluetooth()
+        telaBluetooth.visibility = View.GONE
 
         telaDeJogo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (visao in listOf(tvStatus, tvCoringa, tvMesa, tvComputador, tvMeusJogos, tvTituloMao, gridMao)) {
@@ -187,6 +230,7 @@ class MainActivity : Activity() {
 
         conteudo.addView(menu, LinearLayout.LayoutParams(MATCH, WRAP))
         conteudo.addView(telaDeJogo, LinearLayout.LayoutParams(MATCH, WRAP))
+        conteudo.addView(telaBluetooth, LinearLayout.LayoutParams(MATCH, WRAP))
 
         return ScrollView(this).apply {
             setBackgroundColor(COR_FUNDO)
@@ -228,6 +272,7 @@ class MainActivity : Activity() {
     private fun mostrarMenu() {
         diag.registrar("ação: menu")
         visivel(telaDeJogo, false)
+        visivel(telaBluetooth, false)
         visivel(menu, true)
         focar(tvTituloMenu)
     }
@@ -238,6 +283,406 @@ class MainActivity : Activity() {
         visivel(menu, false)
         visivel(telaDeJogo, true)
         novaPartida()
+    }
+
+    // ---------- Bluetooth ----------
+
+    private fun montarTelaBluetooth(): LinearLayout {
+        tvTituloBt = texto(24f, negrito = true, titulo = true).apply { text = "Jogar pelo Bluetooth" }
+
+        etNome = EditText(this).apply {
+            hint = "Seu nome"
+            setHintTextColor(Color.parseColor("#BDBDBD"))
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            maxLines = 1
+            filters = arrayOf(InputFilter.LengthFilter(20))
+            minimumHeight = dp(56)
+            setText(getSharedPreferences("cacheta", MODE_PRIVATE).getString("nome", "") ?: "")
+        }
+
+        tvBtStatus = texto()
+        btnCriar = botaoAcao("Criar partida") { criarSala() }
+        btnBuscar = botaoAcao("Buscar amigo") { buscarAmigo() }
+
+        val tvTituloLista = texto(20f, negrito = true, titulo = true).apply { text = "Aparelhos encontrados" }
+        listaDeAparelhos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        areaBusca = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(tvTituloLista)
+            addView(listaDeAparelhos)
+        }
+
+        tvSala = texto(20f, negrito = true)
+        tvMensagem = texto()
+        btnTeste = botaoAcao("Enviar mensagem de teste") { enviarTeste() }
+        btnSairBt = botaoAcao("Cancelar e voltar ao início") {
+            pararBluetooth()
+            estadoInicialBt()
+            dizer("Conexão encerrada.")
+        }
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(tvTituloBt)
+            addView(etNome, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(tvBtStatus)
+            addView(btnCriar)
+            addView(btnBuscar)
+            addView(areaBusca)
+            addView(tvSala)
+            addView(tvMensagem)
+            addView(btnTeste)
+            addView(btnSairBt)
+        }
+    }
+
+    private fun abrirBluetooth() {
+        pararBluetooth()
+        visivel(menu, false)
+        visivel(telaDeJogo, false)
+        visivel(telaBluetooth, true)
+        estadoInicialBt()
+        focar(tvTituloBt)
+    }
+
+    private fun estadoInicialBt() {
+        visivel(etNome, true)
+        visivel(btnCriar, true)
+        visivel(btnBuscar, true)
+        visivel(areaBusca, false)
+        visivel(tvSala, false)
+        visivel(tvMensagem, false)
+        visivel(btnTeste, false)
+        visivel(btnSairBt, false)
+        definir(
+            tvBtStatus,
+            "Digite seu nome. Um dos celulares cria a partida e os outros procuram o amigo."
+        )
+    }
+
+    private fun estadoBusca() {
+        visivel(etNome, false)
+        visivel(btnCriar, false)
+        visivel(btnBuscar, false)
+        visivel(areaBusca, true)
+        visivel(tvSala, false)
+        visivel(tvMensagem, false)
+        visivel(btnTeste, false)
+        visivel(btnSairBt, true)
+    }
+
+    private fun estadoSala() {
+        visivel(etNome, false)
+        visivel(btnCriar, false)
+        visivel(btnBuscar, false)
+        visivel(areaBusca, false)
+        visivel(tvSala, true)
+        visivel(tvMensagem, true)
+        visivel(btnTeste, true)
+        visivel(btnSairBt, true)
+    }
+
+    /** Mostra e fala o aviso. */
+    private fun dizer(texto: String) {
+        diag.registrar("bluetooth: $texto")
+        definir(tvBtStatus, texto)
+        voz.falar(texto)
+    }
+
+    private fun nomeEscolhido(): String {
+        val digitado = etNome.text.toString().trim()
+        getSharedPreferences("cacheta", MODE_PRIVATE).edit().putString("nome", digitado).apply()
+        return if (digitado.isEmpty()) "Jogador" else digitado
+    }
+
+    private fun adaptador(): BluetoothAdapter? = getSystemService(BluetoothManager::class.java)?.adapter
+
+    private fun adaptadorPronto(): BluetoothAdapter? {
+        val a = adaptador()
+        if (a == null) {
+            dizer("Este aparelho não tem Bluetooth.")
+            return null
+        }
+        if (!a.isEnabled) {
+            dizer("O Bluetooth está desligado. Ligue o Bluetooth do celular e tente de novo.")
+            return null
+        }
+        return a
+    }
+
+    private fun permissoesDoBluetooth(): List<String> =
+        if (Build.VERSION.SDK_INT >= 31) {
+            listOf(
+                Manifest.permission.BLUETOOTH_CONNECT,
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_ADVERTISE
+            )
+        } else {
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+
+    private fun pedirPermissoes(depois: () -> Unit) {
+        val faltam = permissoesDoBluetooth().filter {
+            checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (faltam.isEmpty()) {
+            depois()
+            return
+        }
+        acaoPendente = depois
+        requestPermissions(faltam.toTypedArray(), REQ_PERMISSOES)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_PERMISSOES) return
+        val acao = acaoPendente
+        acaoPendente = null
+        if (grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }) {
+            acao?.invoke()
+        } else {
+            dizer(
+                "Sem a permissão do Bluetooth não dá para jogar com amigos. " +
+                    "Você pode liberar nas configurações do aplicativo."
+            )
+        }
+    }
+
+    private fun criarSala() {
+        val a = adaptadorPronto() ?: return
+        pedirPermissoes {
+            pararBluetooth()
+            val nova = SalaBluetooth(a, nomeEscolhido(), ouvinteDaSala)
+            sala = nova
+            if (!nova.criar()) {
+                sala = null
+                return@pedirPermissoes
+            }
+            estadoSala()
+            definir(tvMensagem, "Ainda não há mensagens.")
+            diag.registrar("ação: sala criada")
+            // O Android pergunta se o aparelho pode ficar visível; o aviso falado vem depois da resposta.
+            try {
+                val pedido = Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE)
+                    .putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 300)
+                startActivityForResult(pedido, REQ_VISIVEL)
+            } catch (e: Exception) {
+                avisarSalaCriada(visivel = false)
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_VISIVEL) {
+            avisarSalaCriada(visivel = resultCode != RESULT_CANCELED)
+        }
+    }
+
+    private fun avisarSalaCriada(visivel: Boolean) {
+        val a = adaptador()
+        val aparelho = try {
+            a?.name
+        } catch (e: SecurityException) {
+            null
+        } ?: "o seu aparelho"
+        val parte = if (visivel) {
+            "Seu aparelho ficou visível por 5 minutos."
+        } else {
+            "Seu aparelho não ficou visível, então seu amigo só vai achá-lo se vocês já tiverem pareado os aparelhos."
+        }
+        dizer(
+            "Sala criada. $parte Peça ao seu amigo para tocar em buscar amigo e escolher $aparelho. " +
+                "Aguardando jogadores."
+        )
+        focar(tvSala)
+    }
+
+    private fun buscarAmigo() {
+        val a = adaptadorPronto() ?: return
+        pedirPermissoes {
+            pararBluetooth()
+            estadoBusca()
+            listarAparelhosPareados(a)
+            registrarReceptor()
+            val comecou = try {
+                a.startDiscovery()
+            } catch (e: SecurityException) {
+                false
+            }
+            if (comecou) {
+                dizer("Procurando aparelhos. Toque no aparelho do seu amigo quando ele aparecer.")
+            } else {
+                dizer("Não foi possível procurar aparelhos. Toque num aparelho já pareado, se aparecer na lista.")
+            }
+            focar(tvBtStatus)
+        }
+    }
+
+    private fun listarAparelhosPareados(a: BluetoothAdapter) {
+        try {
+            for (aparelho in a.bondedDevices) mostrarAparelho(aparelho, null)
+        } catch (e: SecurityException) {
+            diag.registrar("sem permissão para listar aparelhos pareados")
+        }
+    }
+
+    private fun registrarReceptor() {
+        if (receptor != null) return
+        val novo = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                when (intent.action) {
+                    BluetoothDevice.ACTION_FOUND, BluetoothDevice.ACTION_NAME_CHANGED -> {
+                        val aparelho = aparelhoDaIntent(intent) ?: return
+                        mostrarAparelho(aparelho, intent.getStringExtra(BluetoothDevice.EXTRA_NAME))
+                    }
+
+                    BluetoothAdapter.ACTION_DISCOVERY_FINISHED -> {
+                        val total = botoesDeAparelho.size
+                        dizer(
+                            "Busca terminada. " +
+                                plural(total, "aparelho na lista", "aparelhos na lista") + "."
+                        )
+                    }
+                }
+            }
+        }
+        val filtro = IntentFilter().apply {
+            addAction(BluetoothDevice.ACTION_FOUND)
+            addAction(BluetoothDevice.ACTION_NAME_CHANGED)
+            addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(novo, filtro, Context.RECEIVER_EXPORTED)
+        } else {
+            registerReceiver(novo, filtro)
+        }
+        receptor = novo
+    }
+
+    @Suppress("DEPRECATION")
+    private fun aparelhoDaIntent(intent: Intent): BluetoothDevice? =
+        if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        } else {
+            intent.getParcelableExtra<BluetoothDevice>(BluetoothDevice.EXTRA_DEVICE)
+        }
+
+    private fun nomeDoAparelho(aparelho: BluetoothDevice): String? =
+        try {
+            aparelho.name
+        } catch (e: SecurityException) {
+            null
+        }
+
+    /** Um botão fixo por aparelho: se o aparelho já está na lista, só o nome é atualizado. */
+    private fun mostrarAparelho(aparelho: BluetoothDevice, nomeDaBusca: String?) {
+        val endereco = aparelho.address ?: return
+        val nome = nomeDoAparelho(aparelho) ?: nomeDaBusca
+        val rotulo = nome ?: "Aparelho sem nome, final ${endereco.takeLast(5)}"
+        val existente = botoesDeAparelho[endereco]
+        if (existente != null) {
+            definir(existente, rotulo)
+            return
+        }
+        val botao = botaoAcao(rotulo) { conectarAo(aparelho) }
+        botoesDeAparelho[endereco] = botao
+        listaDeAparelhos.addView(botao)
+    }
+
+    private fun limparAparelhos() {
+        botoesDeAparelho.clear()
+        if (::listaDeAparelhos.isInitialized) listaDeAparelhos.removeAllViews()
+    }
+
+    private fun conectarAo(aparelho: BluetoothDevice) {
+        if (conectando) return
+        val a = adaptadorPronto() ?: return
+        conectando = true
+        pararBusca()
+        val rotulo = botoesDeAparelho[aparelho.address]?.text?.toString() ?: "o aparelho"
+        val nova = SalaBluetooth(a, nomeEscolhido(), ouvinteDaSala)
+        sala?.encerrar()
+        sala = nova
+        dizer("Conectando a $rotulo. Aguarde.")
+        nova.entrar(aparelho)
+    }
+
+    private fun pararBusca() {
+        receptor?.let {
+            try {
+                unregisterReceiver(it)
+            } catch (e: Exception) {
+                // já estava desligado
+            }
+        }
+        receptor = null
+        try {
+            adaptador()?.cancelDiscovery()
+        } catch (e: SecurityException) {
+            // sem permissão: nada para cancelar
+        }
+    }
+
+    private fun pararBluetooth() {
+        conectando = false
+        pararBusca()
+        sala?.encerrar()
+        sala = null
+        limparAparelhos()
+    }
+
+    private fun enviarTeste() {
+        val atual = sala ?: return
+        contadorDeTeste++
+        val texto = "Olá, teste número $contadorDeTeste"
+        atual.enviarMensagem(texto)
+        definir(tvMensagem, "Você enviou: $texto")
+        voz.falar("Mensagem enviada.")
+    }
+
+    private val ouvinteDaSala = object : SalaBluetooth.Ouvinte {
+        override fun aoMudarJogadores(nomes: List<String>) {
+            definir(tvSala, "Jogadores na sala (${nomes.size}): ${nomes.joinToString(", ")}")
+        }
+
+        override fun aoEntrarNaSala() {
+            conectando = false
+            estadoSala()
+            definir(tvMensagem, "Ainda não há mensagens.")
+            dizer("Conectado à sala. Use o botão de mensagem de teste para confirmar que a conexão funciona.")
+            focar(tvSala)
+        }
+
+        override fun aoReceberMensagem(de: String, texto: String) {
+            definir(tvMensagem, "$de disse: $texto")
+            voz.falar("Mensagem de $de: $texto")
+        }
+
+        override fun aoAvisar(texto: String) {
+            dizer(texto)
+        }
+
+        override fun aoFalharAoConectar(texto: String) {
+            conectando = false
+            sala?.encerrar()
+            sala = null
+            dizer(texto)
+        }
+
+        override fun aoPerderASala(texto: String) {
+            pararBluetooth()
+            estadoInicialBt()
+            dizer(texto)
+        }
     }
 
     // ---------- partida ----------
@@ -563,6 +1008,8 @@ class MainActivity : Activity() {
     companion object {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+        private const val REQ_PERMISSOES = 71
+        private const val REQ_VISIVEL = 72
 
         private val COR_FUNDO = Color.parseColor("#121212")
         private val COR_TEXTO = Color.parseColor("#FFFFFF")
