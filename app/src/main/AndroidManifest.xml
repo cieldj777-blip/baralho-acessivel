@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Bluetooth para jogar com amigos. No Android 12 ou mais novo valem as permissões novas;
-         nos mais antigos, valem as antigas e a de localização (que o Android exige para procurar aparelhos). -->
-    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <!-- Bluetooth para jogar com amigos. As permissões antigas ficam declaradas em todas as versões,
+         porque alguns aparelhos (como o POCO X3 com MIUI) ainda exigem a antiga mesmo no Android 12.
+         As novas valem no Android 12 ou mais novo; a de localização só é exigida nos mais antigos
+         para procurar aparelhos. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission
