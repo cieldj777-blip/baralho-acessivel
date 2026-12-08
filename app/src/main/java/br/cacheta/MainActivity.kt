@@ -49,6 +49,7 @@ class MainActivity : Activity() {
     private var proximoInicio = 0
     private var travada = false
     private var ocupado = false
+    private var comCoringa = true
     private var tokenFoco = 0
 
     private val selecionadas = LinkedHashSet<Carta>()
@@ -68,6 +69,10 @@ class MainActivity : Activity() {
     private lateinit var btnNova: Button
     private lateinit var btnDiag: Button
     private lateinit var btnCompartilhar: Button
+    private lateinit var btnMenu: Button
+    private lateinit var tvTituloMenu: TextView
+    private lateinit var menu: LinearLayout
+    private lateinit var telaDeJogo: LinearLayout
 
     private val humano get() = partida.jogadores[0]
     private val computador get() = partida.jogadores[1]
@@ -78,7 +83,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         voz = Voz(this, diag)
         setContentView(montarTela())
-        novaPartida()
+        mostrarMenu()
     }
 
     override fun onDestroy() {
@@ -89,9 +94,13 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
     override fun onBackPressed() {
+        if (menu.visibility == View.VISIBLE) {
+            super.onBackPressed() // no menu, voltar fecha o aplicativo
+            return
+        }
         AlertDialog.Builder(this)
-            .setMessage("Deseja sair do jogo?")
-            .setPositiveButton("Sim") { _, _ -> finish() }
+            .setMessage("Deseja voltar ao menu?")
+            .setPositiveButton("Sim") { _, _ -> mostrarMenu() }
             .setNegativeButton("Não", null)
             .show()
     }
@@ -152,15 +161,32 @@ class MainActivity : Activity() {
         btnDiag = botaoAcao("Registrar o foco do TalkBack: desligado") { alternarDiagnostico() }
         btnCompartilhar = botaoAcao("Compartilhar relatório do foco") { compartilharRelatorio() }
 
+        btnMenu = botaoAcao("Trocar de jogo") { mostrarMenu() }
+        tvTituloMenu = texto(24f, negrito = true, titulo = true).apply { text = "Escolha o jogo" }
+        val btnCacheta = botaoAcao("Jogar cacheta, com coringa") { iniciarJogo(true) }
+        val btnPife = botaoAcao("Jogar pife, sem coringa") { iniciarJogo(false) }
+
+        menu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(tvTituloMenu)
+            addView(btnCacheta)
+            addView(btnPife)
+        }
+
+        telaDeJogo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         for (visao in listOf(tvStatus, tvCoringa, tvMesa, tvComputador, tvMeusJogos, tvTituloMao, gridMao)) {
-            conteudo.addView(visao, LinearLayout.LayoutParams(MATCH, WRAP))
+            telaDeJogo.addView(visao, LinearLayout.LayoutParams(MATCH, WRAP))
         }
-        for (botao in listOf(btnComprar, btnPegar, btnBaixar, btnDescartar, btnNova, btnDiag, btnCompartilhar)) {
-            conteudo.addView(botao)
+        for (botao in listOf(btnComprar, btnPegar, btnBaixar, btnDescartar, btnNova, btnMenu, btnDiag, btnCompartilhar)) {
+            telaDeJogo.addView(botao)
         }
-        for (botao in listOf(btnComprar, btnPegar, btnBaixar, btnDescartar, btnNova, btnCompartilhar)) {
+        for (botao in listOf(btnComprar, btnPegar, btnBaixar, btnDescartar, btnNova, btnMenu, btnCompartilhar)) {
             botao.visibility = View.GONE
         }
+        telaDeJogo.visibility = View.GONE
+
+        conteudo.addView(menu, LinearLayout.LayoutParams(MATCH, WRAP))
+        conteudo.addView(telaDeJogo, LinearLayout.LayoutParams(MATCH, WRAP))
 
         return ScrollView(this).apply {
             setBackgroundColor(COR_FUNDO)
@@ -197,10 +223,29 @@ class MainActivity : Activity() {
             setStroke(dp(espessuraDp), borda)
         }
 
+    // ---------- menu ----------
+
+    private fun mostrarMenu() {
+        diag.registrar("ação: menu")
+        visivel(telaDeJogo, false)
+        visivel(menu, true)
+        focar(tvTituloMenu)
+    }
+
+    private fun iniciarJogo(cacheta: Boolean) {
+        comCoringa = cacheta
+        proximoInicio = 0
+        visivel(menu, false)
+        visivel(telaDeJogo, true)
+        novaPartida()
+    }
+
     // ---------- partida ----------
 
     private fun novaPartida() {
-        partida = Partida(listOf("Você", "Computador"), proximoInicio, kotlin.random.Random.Default, 0)
+        partida = Partida(
+            listOf("Você", "Computador"), proximoInicio, kotlin.random.Random.Default, 0, comCoringa
+        )
         proximoInicio = 1 - proximoInicio
         travada = false
         selecionadas.clear()
@@ -208,8 +253,13 @@ class MainActivity : Activity() {
         gridMao.removeAllViews()
         diag.registrar("ação: nova partida")
 
-        var fala = "Nova partida. O coringa é ${partida.coringa.nomeFalado}. " +
-            "Você recebeu ${Regras.CARTAS_POR_JOGADOR} cartas."
+        val coringa = partida.coringa
+        var fala = if (coringa != null) {
+            "Nova partida de cacheta. O coringa é ${coringa.nomeFalado}. "
+        } else {
+            "Nova partida de pife. Não há coringa. "
+        }
+        fala += "Você recebeu ${Regras.CARTAS_POR_JOGADOR} cartas."
         if (partida.vezDe !== humano) {
             fala += " " + jogarComputador().joinToString(" ")
         }
@@ -330,7 +380,11 @@ class MainActivity : Activity() {
     private fun atualizar() {
         val topo = partida.topoDoDescarte
         definir(tvStatus, textoDaSituacao())
-        definir(tvCoringa, "Coringa: ${partida.coringa.nomeFalado}")
+        val coringa = partida.coringa
+        definir(
+            tvCoringa,
+            if (coringa != null) "Cacheta. Coringa: ${coringa.nomeFalado}" else "Pife, sem coringa"
+        )
         definir(
             tvMesa,
             "Descarte: ${topo?.nomeFalado ?: "vazio"}. Bolo: ${plural(partida.cartasNoBolo, "carta", "cartas")}."
@@ -349,6 +403,7 @@ class MainActivity : Activity() {
         visivel(btnBaixar, vez && partida.fase == Fase.JOGAR)
         visivel(btnDescartar, vez && partida.fase == Fase.JOGAR)
         visivel(btnNova, fimDeJogo())
+        visivel(btnMenu, fimDeJogo())
         if (topo != null) definir(btnPegar, "Pegar descarte: ${topo.nomeFalado}")
         visivel(btnCompartilhar, diag.temRegistros)
     }

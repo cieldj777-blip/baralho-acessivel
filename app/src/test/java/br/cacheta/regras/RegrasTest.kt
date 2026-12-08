@@ -105,6 +105,26 @@ class RegrasTest {
     }
 
     @Test
+    fun pifeNaoTemCoringa() {
+        val partida = Partida(listOf("A", "B"), 0, kotlin.random.Random(3), 0, false)
+        assertNull(partida.coringa)
+        assertEquals(34, partida.cartasNoBolo)
+    }
+
+    @Test
+    fun pifeSoAceitaTrincaESequenciaDeVerdade() {
+        // No pife, 8 e 9 de ouros com um 7 de paus não formam jogo.
+        val falso = listOf(c(8, Naipe.OUROS), c(9, Naipe.OUROS), c(7, Naipe.PAUS))
+        assertNull(Regras.classificar(falso, null))
+        // Duas cartas iguais e uma diferente também não.
+        val duasIguais = listOf(c(10, Naipe.PAUS), c(10, Naipe.OUROS), c(4, Naipe.COPAS))
+        assertNull(Regras.classificar(duasIguais, null))
+        // Mas trinca e sequência de verdade valem.
+        assertEquals(TipoJogo.TRINCA, Regras.classificar(listOf(c(10, Naipe.PAUS), c(10, Naipe.OUROS), c(10, Naipe.COPAS)), null))
+        assertEquals(TipoJogo.SEQUENCIA, Regras.classificar(listOf(c(7, Naipe.PAUS), c(8, Naipe.PAUS), c(9, Naipe.PAUS)), null))
+    }
+
+    @Test
     fun computadorNaoRevelaACartaQueComprou() {
         val partida = Partida(listOf("Você", "Computador"), 1, kotlin.random.Random(7), 0)
         val resultado = partida.comprarDoBolo()

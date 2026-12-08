@@ -13,8 +13,9 @@ enum class TipoJogo(val nome: String) {
  * - Sequência: cartas seguidas do mesmo naipe. O ás vale antes do 2 e depois do rei,
  *   mas a sequência não "dá a volta" (rei, ás, 2 não vale).
  * - Cartas duplicadas (mesmo número e mesmo naipe) não valem.
- * - O coringa é só a carta exata virada do bolo no começo da rodada. Ele pode
+ * - Na cacheta, o coringa é só a carta exata virada do bolo no começo da rodada. Ele pode
  *   substituir qualquer carta que falte em uma trinca ou em uma sequência.
+ * - No pife não existe coringa: o parâmetro "coringa" é null e só valem trincas e sequências.
  */
 object Regras {
 
@@ -22,7 +23,7 @@ object Regras {
     const val MINIMO_DO_JOGO = 3
 
     /** Diz se as cartas formam um jogo e de que tipo. Devolve null se não formarem. */
-    fun classificar(cartas: List<Carta>, coringa: Carta): TipoJogo? {
+    fun classificar(cartas: List<Carta>, coringa: Carta?): TipoJogo? {
         val total = cartas.size
         if (total < MINIMO_DO_JOGO) return null
 
@@ -35,7 +36,7 @@ object Regras {
         return null
     }
 
-    fun ehJogoValido(cartas: List<Carta>, coringa: Carta): Boolean =
+    fun ehJogoValido(cartas: List<Carta>, coringa: Carta?): Boolean =
         classificar(cartas, coringa) != null
 
     private fun ehTrinca(naturais: List<Carta>, total: Int): Boolean {

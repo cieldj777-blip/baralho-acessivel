@@ -30,10 +30,13 @@ class Partida(
     nomes: List<String>,
     quemComeca: Int = 0,
     private val random: Random = Random.Default,
-    private val indiceHumano: Int = 0
+    private val indiceHumano: Int = 0,
+    comCoringa: Boolean = true
 ) {
     val jogadores: List<Jogador>
-    val coringa: Carta
+
+    /** A carta virada que vale como coringa. É null no pife, que não tem coringa. */
+    val coringa: Carta?
 
     private val bolo: MutableList<Carta>
     private val descarte: MutableList<Carta> = mutableListOf()
@@ -63,8 +66,13 @@ class Partida(
         // Depois de distribuir, vira-se a primeira carta do bolo: ela é o coringa.
         // Provisório: depois de virada, a carta volta para uma posição qualquer do bolo,
         // para que alguém possa comprá-la e ficar com o coringa na mão.
-        coringa = baralho.removeAt(baralho.lastIndex)
-        baralho.add(random.nextInt(baralho.size + 1), coringa)
+        coringa = if (comCoringa) {
+            val virada = baralho.removeAt(baralho.lastIndex)
+            baralho.add(random.nextInt(baralho.size + 1), virada)
+            virada
+        } else {
+            null
+        }
         bolo = baralho
         jogadorDaVez = quemComeca
     }

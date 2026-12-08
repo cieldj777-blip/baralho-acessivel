@@ -39,14 +39,14 @@ object Computador {
         return falas
     }
 
-    private fun ajudaPegar(mao: List<Carta>, topo: Carta, coringa: Carta): Boolean =
+    private fun ajudaPegar(mao: List<Carta>, topo: Carta, coringa: Carta?): Boolean =
         melhorPlano(mao + topo, coringa).any { jogo -> topo in jogo }
 
     /**
      * Divide as cartas em jogos que não se misturam, cobrindo o maior número possível de cartas.
      * As cartas que sobram ficam de fora.
      */
-    fun melhorPlano(cartas: List<Carta>, coringa: Carta): List<List<Carta>> {
+    fun melhorPlano(cartas: List<Carta>, coringa: Carta?): List<List<Carta>> {
         val n = cartas.size
         if (n < Regras.MINIMO_DO_JOGO || n > 12) return emptyList()
 
@@ -100,7 +100,7 @@ object Computador {
     }
 
     /** Escolhe a carta que menos ajuda a formar jogos. O coringa nunca é descartado se houver outra. */
-    private fun escolherDescarte(mao: List<Carta>, coringa: Carta): Carta {
+    private fun escolherDescarte(mao: List<Carta>, coringa: Carta?): Carta {
         val candidatas = mao.filter { it != coringa }.ifEmpty { mao }
         return candidatas.minWithOrNull(
             compareBy<Carta> { utilidade(it, mao) }.thenByDescending { it.valor }

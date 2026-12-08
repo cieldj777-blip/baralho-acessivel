@@ -39,9 +39,19 @@ class ComputadorTest {
     }
 
     @Test
+    fun pifeSemCoringaNaoUsaCartaComoCoringa() {
+        val mao = listOf(c(8, Naipe.OUROS), c(9, Naipe.OUROS), coringa, c(2, Naipe.COPAS))
+        assertTrue(Computador.melhorPlano(mao, null).isEmpty())
+    }
+
+    @Test
     fun partidasInteirasDoComputadorMantemAsCartasEPassamAVez() {
+        for (comCoringa in listOf(true, false)) rodarPartidas(comCoringa)
+    }
+
+    private fun rodarPartidas(comCoringa: Boolean) {
         repeat(200) { semente ->
-            val partida = Partida(listOf("A", "B"), semente % 2, Random(semente), 0)
+            val partida = Partida(listOf("A", "B"), semente % 2, Random(semente), 0, comCoringa)
             var jogadas = 0
             while (partida.vencedor == null && jogadas < 400) {
                 val antes = partida.jogadorDaVez
