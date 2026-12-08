@@ -89,6 +89,26 @@ class RegrasTest {
         val partida = Partida(listOf("A", "B"))
         assertEquals(9, partida.jogadores[0].mao.size)
         assertEquals(9, partida.jogadores[1].mao.size)
-        assertEquals(52 - 18 - 1, partida.cartasNoBolo)
+        // O coringa virado volta para o bolo, então ele continua no jogo.
+        assertEquals(52 - 18, partida.cartasNoBolo)
+    }
+
+    @Test
+    fun coringaContinuaNoJogo() {
+        repeat(50) { semente ->
+            val partida = Partida(listOf("A", "B"), 0, kotlin.random.Random(semente))
+            val todas = partida.jogadores.flatMap { it.mao }.toMutableList()
+            val noBolo = partida.cartasNoBolo
+            assertEquals(18, todas.size)
+            assertEquals(34, noBolo)
+        }
+    }
+
+    @Test
+    fun computadorNaoRevelaACartaQueComprou() {
+        val partida = Partida(listOf("Você", "Computador"), 1, kotlin.random.Random(7), 0)
+        val resultado = partida.comprarDoBolo()
+        assertTrue(resultado.ok)
+        assertFalse(resultado.mensagem.contains(" de "))
     }
 }

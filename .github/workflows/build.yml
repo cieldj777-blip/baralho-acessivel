@@ -30,8 +30,15 @@ jobs:
         run: gradle assembleDebug --no-daemon --stacktrace
 
       - name: Rodar os testes das regras
-        continue-on-error: true
         run: gradle testDebugUnitTest --no-daemon
+
+      - name: Guardar o relatório dos testes
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: relatorio-dos-testes
+          path: app/build/reports/tests/testDebugUnitTest
+          if-no-files-found: ignore
 
       - name: Publicar o APK na aba Releases
         env:

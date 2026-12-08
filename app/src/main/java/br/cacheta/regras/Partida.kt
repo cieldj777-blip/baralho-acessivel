@@ -29,7 +29,8 @@ class Jogador(val nome: String) {
 class Partida(
     nomes: List<String>,
     quemComeca: Int = 0,
-    private val random: Random = Random.Default
+    private val random: Random = Random.Default,
+    private val indiceHumano: Int = 0
 ) {
     val jogadores: List<Jogador>
     val coringa: Carta
@@ -60,7 +61,10 @@ class Partida(
         }
 
         // Depois de distribuir, vira-se a primeira carta do bolo: ela é o coringa.
+        // Provisório: depois de virada, a carta volta para uma posição qualquer do bolo,
+        // para que alguém possa comprá-la e ficar com o coringa na mão.
         coringa = baralho.removeAt(baralho.lastIndex)
+        baralho.add(random.nextInt(baralho.size + 1), coringa)
         bolo = baralho
         jogadorDaVez = quemComeca
     }
@@ -73,6 +77,9 @@ class Partida(
 
     val cartasNoBolo: Int
         get() = bolo.size
+
+    val cartasNoDescarte: Int
+        get() = descarte.size
 
     /** Mão organizada por naipe e depois por número, para leitura mais fácil. */
     fun maoOrdenada(jogador: Jogador): List<Carta> =
@@ -87,7 +94,13 @@ class Partida(
         val carta = bolo.removeAt(bolo.lastIndex)
         vezDe.mao.add(carta)
         fase = Fase.JOGAR
-        return ok("${vezDe.nome} comprou do bolo: ${carta.nomeFalado}.", carta)
+        // A carta comprada do bolo só é revelada para quem joga com ela na mão.
+        val texto = if (jogadorDaVez == indiceHumano) {
+            "${vezDe.nome} comprou do bolo: ${carta.nomeFalado}."
+        } else {
+            "${vezDe.nome} comprou do bolo."
+        }
+        return ok(texto, carta)
     }
 
     fun pegarDescarte(): Resultado {
