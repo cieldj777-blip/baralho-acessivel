@@ -23,7 +23,8 @@ import java.util.concurrent.Executors
 class SalaBluetooth(
     private val adaptador: BluetoothAdapter,
     meuNome: String,
-    private val ouvinte: Ouvinte
+    private val ouvinte: Ouvinte,
+    private val registro: (String) -> Unit = {}
 ) {
 
     interface Ouvinte {
@@ -76,9 +77,11 @@ class SalaBluetooth(
             // A versão "insegura" não exige parear os aparelhos antes; aqui não há dado sensível.
             servidor = adaptador.listenUsingInsecureRfcommWithServiceRecord("Cacheta Acessivel", UUID_DO_JOGO)
         } catch (e: Exception) {
+            anotar("erro ao abrir a sala: $e")
             avisarFalha("Não foi possível abrir a sala: ${e.message ?: "erro desconhecido"}.")
             return false
         }
+        anotar("sala aberta, aguardando amigos")
         Thread { aceitarAmigos() }.start()
         avisarJogadores()
         return true
@@ -90,8 +93,10 @@ class SalaBluetooth(
             val socket = try {
                 ouvindo.accept()
             } catch (e: Exception) {
+                if (!encerrado) anotar("accept falhou: $e")
                 break
             }
+            anotar("um aparelho se conectou à sala")
             Thread { atenderAmigo(socket) }.start()
         }
     }
@@ -111,7 +116,7 @@ class SalaBluetooth(
                 linha = leitor.readLine()
             }
         } catch (e: Exception) {
-            // a conexão caiu: segue para a limpeza abaixo
+            if (!encerrado) anotar("leitura do amigo ${amigo.nome} terminou: $e")
         }
         val estavaNaSala = synchronized(amigos) { amigos.remove(amigo) }
         fechar(socket)
@@ -190,6 +195,7 @@ class SalaBluetooth(
             novo
         } catch (e: Exception) {
             if (!encerrado) {
+                anotar("falha ao conectar: $e")
                 avisarFalha(
                     "Não foi possível conectar. Confira se o seu amigo já criou a partida " +
                         "e escolheu esse aparelho."
@@ -198,6 +204,7 @@ class SalaBluetooth(
             return
         }
         socketDoAnfitriao = socket
+        anotar("conectado ao anfitrião")
         try {
             saidaDoAnfitriao = socket.outputStream
             enviar(saidaDoAnfitriao, Protocolo.ola(meuNome))
@@ -208,7 +215,7 @@ class SalaBluetooth(
                 linha = leitor.readLine()
             }
         } catch (e: Exception) {
-            // a conexão caiu: segue para o aviso abaixo
+            if (!encerrado) anotar("leitura da sala terminou: $e")
         }
         fechar(socket)
         if (!encerrado) {
@@ -295,6 +302,11 @@ class SalaBluetooth(
             socket?.close()
         } catch (e: Exception) {
         }
+    }
+
+    /** Registra um detalhe técnico no relatório de diagnóstico (sempre na thread principal). */
+    private fun anotar(texto: String) {
+        principal.post { registro(texto) }
     }
 
     private fun avisar(texto: String) {

@@ -100,6 +100,8 @@ class MainActivity : Activity() {
     private lateinit var tvMensagem: TextView
     private lateinit var btnTeste: Button
     private lateinit var btnSairBt: Button
+    private lateinit var btnDiagBt: Button
+    private lateinit var btnCompartilharBt: Button
     private var sala: SalaBluetooth? = null
     private var conectando = false
     private var contadorDeTeste = 0
@@ -324,6 +326,10 @@ class MainActivity : Activity() {
             dizer("Conexão encerrada.")
         }
 
+        btnDiagBt = botaoAcao("Registrar o foco do TalkBack: desligado") { alternarDiagnostico() }
+        btnCompartilharBt = botaoAcao("Compartilhar relatório do foco") { compartilharRelatorio() }
+        btnCompartilharBt.visibility = View.GONE
+
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(tvTituloBt)
@@ -336,6 +342,8 @@ class MainActivity : Activity() {
             addView(tvMensagem)
             addView(btnTeste)
             addView(btnSairBt)
+            addView(btnDiagBt)
+            addView(btnCompartilharBt)
         }
     }
 
@@ -389,6 +397,7 @@ class MainActivity : Activity() {
     private fun dizer(texto: String) {
         diag.registrar("bluetooth: $texto")
         definir(tvBtStatus, texto)
+        visivel(btnCompartilharBt, diag.temRegistros)
         voz.falar(texto)
     }
 
@@ -459,7 +468,7 @@ class MainActivity : Activity() {
         val a = adaptadorPronto() ?: return
         pedirPermissoes {
             pararBluetooth()
-            val nova = SalaBluetooth(a, nomeEscolhido(), ouvinteDaSala)
+            val nova = SalaBluetooth(a, nomeEscolhido(), ouvinteDaSala) { diag.registrar("bluetooth: $it") }
             sala = nova
             if (!nova.criar()) {
                 sala = null
@@ -609,7 +618,7 @@ class MainActivity : Activity() {
         conectando = true
         pararBusca()
         val rotulo = botoesDeAparelho[aparelho.address]?.text?.toString() ?: "o aparelho"
-        val nova = SalaBluetooth(a, nomeEscolhido(), ouvinteDaSala)
+        val nova = SalaBluetooth(a, nomeEscolhido(), ouvinteDaSala) { diag.registrar("bluetooth: $it") }
         sala?.encerrar()
         sala = nova
         dizer("Conectando a $rotulo. Aguarde.")
@@ -954,8 +963,11 @@ class MainActivity : Activity() {
         diag.ativo = !diag.ativo
         if (diag.ativo) diag.limpar()
         diag.registrar("registro ligado")
-        definir(btnDiag, "Registrar o foco do TalkBack: ${if (diag.ativo) "ligado" else "desligado"}")
+        val rotulo = "Registrar o foco do TalkBack: ${if (diag.ativo) "ligado" else "desligado"}"
+        definir(btnDiag, rotulo)
+        definir(btnDiagBt, rotulo)
         visivel(btnCompartilhar, diag.temRegistros)
+        visivel(btnCompartilharBt, diag.temRegistros)
     }
 
     private fun compartilharRelatorio() {
