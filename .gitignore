@@ -4,5 +4,5 @@ local.properties
 .idea/
 *.iml
 *.jks
-*.keystore
+!app/debug.keystore
 google-services.json

@@ -15,4 +15,5 @@ Jogo de cacheta para Android, feito para ser jogado com leitor de tela (TalkBack
 
 ## Como obter o APK
 
-Na aba Actions do GitHub, abra a execução mais recente de "Compilar APK" e baixe o arquivo cacheta-acessivel-apk.
+Na aba Releases do repositório, abra a versão mais recente e baixe o arquivo cacheta-acessivel.apk.
+Cada envio de código gera uma versão nova, assinada com a mesma chave, então instala por cima da anterior.

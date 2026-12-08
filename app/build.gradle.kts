@@ -15,6 +15,16 @@ android {
         versionName = "0.1"
     }
 
+    // Chave de depuração fixa (não é segredo): assim cada versão nova instala por cima da anterior.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
