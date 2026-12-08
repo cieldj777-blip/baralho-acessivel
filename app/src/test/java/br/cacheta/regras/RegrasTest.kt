@@ -1,0 +1,94 @@
+package br.cacheta.regras
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class RegrasTest {
+
+    private val coringa = Carta(7, Naipe.PAUS)
+
+    private fun c(valor: Int, naipe: Naipe) = Carta(valor, naipe)
+
+    @Test
+    fun trincaDeAses() {
+        val jogo = listOf(c(1, Naipe.ESPADAS), c(1, Naipe.COPAS), c(1, Naipe.OUROS))
+        assertEquals(TipoJogo.TRINCA, Regras.classificar(jogo, coringa))
+    }
+
+    @Test
+    fun sequenciaSimples() {
+        val jogo = listOf(c(2, Naipe.PAUS), c(3, Naipe.PAUS), c(4, Naipe.PAUS))
+        assertEquals(TipoJogo.SEQUENCIA, Regras.classificar(jogo, coringa))
+    }
+
+    @Test
+    fun exemploDoCoringaDoUsuario() {
+        val jogo = listOf(c(8, Naipe.OUROS), c(9, Naipe.OUROS), coringa)
+        assertTrue(Regras.ehJogoValido(jogo, coringa))
+    }
+
+    @Test
+    fun asDepoisDoRei() {
+        val jogo = listOf(c(12, Naipe.OUROS), c(13, Naipe.OUROS), c(1, Naipe.OUROS))
+        assertTrue(Regras.ehJogoValido(jogo, coringa))
+    }
+
+    @Test
+    fun asAntesDoDois() {
+        val jogo = listOf(c(1, Naipe.OUROS), c(2, Naipe.OUROS), c(3, Naipe.OUROS))
+        assertTrue(Regras.ehJogoValido(jogo, coringa))
+    }
+
+    @Test
+    fun sequenciaNaoDaAVolta() {
+        val jogo = listOf(c(13, Naipe.OUROS), c(1, Naipe.OUROS), c(2, Naipe.OUROS))
+        assertFalse(Regras.ehJogoValido(jogo, coringa))
+    }
+
+    @Test
+    fun sequenciaComNaipesDiferentesNaoVale() {
+        val jogo = listOf(c(2, Naipe.PAUS), c(3, Naipe.OUROS), c(4, Naipe.ESPADAS))
+        assertNull(Regras.classificar(jogo, coringa))
+    }
+
+    @Test
+    fun coringaCompletaTrinca() {
+        val jogo = listOf(c(10, Naipe.PAUS), c(10, Naipe.OUROS), coringa)
+        assertEquals(TipoJogo.TRINCA, Regras.classificar(jogo, coringa))
+    }
+
+    @Test
+    fun duplicataNaoVale() {
+        val jogo = listOf(c(10, Naipe.PAUS), c(10, Naipe.PAUS), coringa)
+        assertFalse(Regras.ehJogoValido(jogo, coringa))
+    }
+
+    @Test
+    fun coringaNaoCobreDuasLacunas() {
+        val jogo = listOf(c(2, Naipe.OUROS), c(5, Naipe.OUROS), coringa)
+        assertFalse(Regras.ehJogoValido(jogo, coringa))
+    }
+
+    @Test
+    fun coringaCobreUmaLacuna() {
+        val jogo = listOf(c(2, Naipe.OUROS), c(4, Naipe.OUROS), coringa)
+        assertTrue(Regras.ehJogoValido(jogo, coringa))
+    }
+
+    @Test
+    fun duasCartasNaoFormamJogo() {
+        val jogo = listOf(c(2, Naipe.OUROS), c(3, Naipe.OUROS))
+        assertFalse(Regras.ehJogoValido(jogo, coringa))
+    }
+
+    @Test
+    fun partidaComecaComNoveCartasECoringa() {
+        val partida = Partida(listOf("A", "B"))
+        assertEquals(9, partida.jogadores[0].mao.size)
+        assertEquals(9, partida.jogadores[1].mao.size)
+        assertEquals(52 - 18 - 1, partida.cartasNoBolo)
+    }
+}
