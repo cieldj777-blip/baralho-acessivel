@@ -34,17 +34,25 @@ import android.widget.GridLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import br.cacheta.regras.Acao
 import br.cacheta.regras.Carta
 import br.cacheta.regras.Computador
+import br.cacheta.regras.Entrega
 import br.cacheta.regras.Fase
+import br.cacheta.regras.MesaDeJogo
 import br.cacheta.regras.Naipe
 import br.cacheta.regras.Partida
 import br.cacheta.regras.Regras
-import br.cacheta.regras.Resultado
+import br.cacheta.regras.VisaoDoJogo
+import br.cacheta.rede.Protocolo
 import br.cacheta.rede.SalaBluetooth
+import kotlin.random.Random
 
 /**
- * Tela do jogo: você contra o computador.
+ * Tela do jogo: contra o computador ou com amigos pelo Bluetooth (de 2 a 4 pessoas).
+ *
+ * A tela só desenha uma [VisaoDoJogo]: o que o jogador pode ver da partida. Contra o computador e no
+ * celular de quem criou a sala, a visão vem da [MesaDeJogo]; nos outros celulares, vem pelo Bluetooth.
  *
  * Feita com componentes nativos do Android (e não Compose) porque, segundo o guia do
  * Dominó G, é assim que se consegue levar o foco do TalkBack de forma confiável.
@@ -58,10 +66,15 @@ class MainActivity : Activity() {
     private val diag = Diagnostico()
     private lateinit var voz: Voz
 
-    private lateinit var partida: Partida
+    private enum class Modo { LOCAL, ANFITRIAO, CONVIDADO }
+
+    private var modo = Modo.LOCAL
+    private var mesa: MesaDeJogo? = null // só contra o computador e no anfitrião
+    private var visao: VisaoDoJogo? = null
     private var proximoInicio = 0
-    private var travada = false
     private var ocupado = false
+    private var falasPendentes = 0
+    private var aguardando = false // amigo: esperando o anfitrião responder a uma jogada
     private var comCoringa = true
     private var tokenFoco = 0
 
@@ -71,7 +84,7 @@ class MainActivity : Activity() {
     private lateinit var tvStatus: TextView
     private lateinit var tvCoringa: TextView
     private lateinit var tvMesa: TextView
-    private lateinit var tvComputador: TextView
+    private lateinit var tvAdversarios: List<TextView>
     private lateinit var tvMeusJogos: TextView
     private lateinit var tvTituloMao: TextView
     private lateinit var gridMao: GridLayout
@@ -100,6 +113,8 @@ class MainActivity : Activity() {
     private lateinit var tvMensagem: TextView
     private lateinit var btnTeste: Button
     private lateinit var btnSairBt: Button
+    private lateinit var btnModo: Button
+    private lateinit var btnComecar: Button
     private lateinit var btnDiagBt: Button
     private lateinit var btnCompartilharBt: Button
     private var sala: SalaBluetooth? = null
@@ -108,9 +123,6 @@ class MainActivity : Activity() {
     private var acaoPendente: (() -> Unit)? = null
     private var receptor: BroadcastReceiver? = null
     private val botoesDeAparelho = HashMap<String, Button>()
-
-    private val humano get() = partida.jogadores[0]
-    private val computador get() = partida.jogadores[1]
 
     // ---------- ciclo de vida ----------
 
@@ -186,7 +198,7 @@ class MainActivity : Activity() {
         tvStatus = texto(20f, negrito = true)
         tvCoringa = texto()
         tvMesa = texto()
-        tvComputador = texto()
+        tvAdversarios = List(3) { texto() }
         tvMeusJogos = texto()
         tvTituloMao = texto(20f, negrito = true, titulo = true).apply { text = "Suas cartas" }
 
@@ -196,11 +208,11 @@ class MainActivity : Activity() {
         btnPegar = botaoAcao("Pegar descarte") { pegarDescarte() }
         btnBaixar = botaoAcao("Baixar jogo com as cartas selecionadas") { baixarJogo() }
         btnDescartar = botaoAcao("Descartar a carta selecionada") { descartar() }
-        btnNova = botaoAcao("Nova partida") { novaPartida() }
+        btnNova = botaoAcao("Nova partida") { aoTocarNova() }
         btnDiag = botaoAcao("Registrar o foco do TalkBack: desligado") { alternarDiagnostico() }
         btnCompartilhar = botaoAcao("Compartilhar relatório do foco") { compartilharRelatorio() }
 
-        btnMenu = botaoAcao("Trocar de jogo") { mostrarMenu() }
+        btnMenu = botaoAcao("Trocar de jogo") { if (modo == Modo.LOCAL) mostrarMenu() else voltarParaSala() }
         tvTituloMenu = texto(24f, negrito = true, titulo = true).apply { text = "Escolha o jogo" }
         val btnCacheta = botaoAcao("Jogar cacheta, com coringa") { iniciarJogo(true) }
         val btnPife = botaoAcao("Jogar pife, sem coringa") { iniciarJogo(false) }
@@ -219,8 +231,8 @@ class MainActivity : Activity() {
         telaBluetooth.visibility = View.GONE
 
         telaDeJogo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for (visao in listOf(tvStatus, tvCoringa, tvMesa, tvComputador, tvMeusJogos, tvTituloMao, gridMao)) {
-            telaDeJogo.addView(visao, LinearLayout.LayoutParams(MATCH, WRAP))
+        for (item in listOf(tvStatus, tvCoringa, tvMesa) + tvAdversarios + listOf(tvMeusJogos, tvTituloMao, gridMao)) {
+            telaDeJogo.addView(item, LinearLayout.LayoutParams(MATCH, WRAP))
         }
         for (botao in listOf(btnComprar, btnPegar, btnBaixar, btnDescartar, btnNova, btnMenu, btnDiag, btnCompartilhar)) {
             telaDeJogo.addView(botao)
@@ -273,6 +285,10 @@ class MainActivity : Activity() {
 
     private fun mostrarMenu() {
         diag.registrar("ação: menu")
+        modo = Modo.LOCAL
+        mesa = null
+        visao = null
+        aguardando = false
         visivel(telaDeJogo, false)
         visivel(telaBluetooth, false)
         visivel(menu, true)
@@ -282,8 +298,6 @@ class MainActivity : Activity() {
     private fun iniciarJogo(cacheta: Boolean) {
         comCoringa = cacheta
         proximoInicio = 0
-        visivel(menu, false)
-        visivel(telaDeJogo, true)
         novaPartida()
     }
 
@@ -320,6 +334,8 @@ class MainActivity : Activity() {
         tvSala = texto(20f, negrito = true)
         tvMensagem = texto()
         btnTeste = botaoAcao("Enviar mensagem de teste") { enviarTeste() }
+        btnModo = botaoAcao("") { alternarJogoDaSala() }
+        btnComecar = botaoAcao("Começar jogo") { comecarJogoEmRede() }
         btnSairBt = botaoAcao("Cancelar e voltar ao início") {
             pararBluetooth()
             estadoInicialBt()
@@ -340,6 +356,8 @@ class MainActivity : Activity() {
             addView(areaBusca)
             addView(tvSala)
             addView(tvMensagem)
+            addView(btnModo)
+            addView(btnComecar)
             addView(btnTeste)
             addView(btnSairBt)
             addView(btnDiagBt)
@@ -365,6 +383,8 @@ class MainActivity : Activity() {
         visivel(tvMensagem, false)
         visivel(btnTeste, false)
         visivel(btnSairBt, false)
+        visivel(btnModo, false)
+        visivel(btnComecar, false)
         definir(
             tvBtStatus,
             "Digite seu nome. Um dos celulares cria a partida e os outros procuram o amigo."
@@ -380,6 +400,8 @@ class MainActivity : Activity() {
         visivel(tvMensagem, false)
         visivel(btnTeste, false)
         visivel(btnSairBt, true)
+        visivel(btnModo, false)
+        visivel(btnComecar, false)
     }
 
     private fun estadoSala() {
@@ -391,6 +413,19 @@ class MainActivity : Activity() {
         visivel(tvMensagem, true)
         visivel(btnTeste, true)
         visivel(btnSairBt, true)
+        val anfitriao = sala?.souAnfitriao == true
+        visivel(btnModo, anfitriao)
+        visivel(btnComecar, anfitriao)
+        definir(btnModo, rotuloDoModo())
+    }
+
+    private fun rotuloDoModo(): String =
+        "Jogo: " + (if (comCoringa) "cacheta, com coringa" else "pife, sem coringa") + ". Toque para trocar."
+
+    private fun mostrarTelaBt() {
+        visivel(menu, false)
+        visivel(telaDeJogo, false)
+        visivel(telaBluetooth, true)
     }
 
     /** Mostra e fala o aviso. */
@@ -509,8 +544,8 @@ class MainActivity : Activity() {
             "Seu aparelho não ficou visível, então seu amigo só vai achá-lo se vocês já tiverem pareado os aparelhos."
         }
         dizer(
-            "Sala criada. $parte Peça ao seu amigo para tocar em buscar amigo e escolher $aparelho. " +
-                "Aguardando jogadores."
+            "Sala criada. $parte Peça aos seus amigos para tocarem em buscar amigo e escolher $aparelho. " +
+                "Quando todos entrarem, escolha o jogo e toque em começar jogo."
         )
         focar(tvSala)
     }
@@ -661,13 +696,14 @@ class MainActivity : Activity() {
     private val ouvinteDaSala = object : SalaBluetooth.Ouvinte {
         override fun aoMudarJogadores(nomes: List<String>) {
             definir(tvSala, "Jogadores na sala (${nomes.size}): ${nomes.joinToString(", ")}")
+            verificarSaidas(nomes)
         }
 
         override fun aoEntrarNaSala() {
             conectando = false
             estadoSala()
             definir(tvMensagem, "Ainda não há mensagens.")
-            dizer("Conectado à sala. Use o botão de mensagem de teste para confirmar que a conexão funciona.")
+            dizer("Conectado à sala. Aguarde o anfitrião começar o jogo.")
             focar(tvSala)
         }
 
@@ -676,8 +712,34 @@ class MainActivity : Activity() {
             voz.falar("Mensagem de $de: $texto")
         }
 
+        override fun aoReceberAcao(de: String, tipo: String, argumentos: String) {
+            if (modo != Modo.ANFITRIAO) return
+            val atual = mesa ?: return
+            val indice = atual.partida.jogadores.indexOfFirst { it.nome == de }
+            val acao = Acao.decodificar(tipo, argumentos)
+            if (indice < 0 || acao == null) return
+            diag.registrar("jogada de $de: $tipo")
+            distribuir(atual.executar(indice, acao), "JOGADA")
+        }
+
+        override fun aoReceberJogo(comando: String, fala: String, foco: String, visao: String) {
+            val nova = VisaoDoJogo.decodificar(visao) ?: return
+            if (comando == "INICIO") {
+                modo = Modo.CONVIDADO
+                mesa = null
+                mostrarJogo()
+                aplicarJogada(nova, fala, foco)
+            } else if (modo == Modo.CONVIDADO) {
+                aplicarJogada(nova, fala, foco)
+            }
+        }
+
         override fun aoAvisar(texto: String) {
-            dizer(texto)
+            if (telaDeJogo.visibility == View.VISIBLE) {
+                diag.registrar("bluetooth (durante o jogo): $texto")
+            } else {
+                dizer(texto)
+            }
         }
 
         override fun aoFalharAoConectar(texto: String) {
@@ -689,116 +751,243 @@ class MainActivity : Activity() {
 
         override fun aoPerderASala(texto: String) {
             pararBluetooth()
+            modo = Modo.LOCAL
+            mesa = null
+            visao = null
+            aguardando = false
+            mostrarTelaBt()
             estadoInicialBt()
             dizer(texto)
         }
     }
 
-    // ---------- partida ----------
+    // ---------- jogo em rede ----------
 
-    private fun novaPartida() {
-        partida = Partida(
-            listOf("Você", "Computador"), proximoInicio, kotlin.random.Random.Default, 0, comCoringa
+    private fun alternarJogoDaSala() {
+        comCoringa = !comCoringa
+        definir(btnModo, rotuloDoModo())
+        voz.falar(if (comCoringa) "Cacheta, com coringa." else "Pife, sem coringa.")
+    }
+
+    private fun comecarJogoEmRede() {
+        val atual = sala ?: return
+        if (!atual.souAnfitriao) return
+        if (atual.jogadores().size < 2) {
+            dizer("Ainda não há amigos na sala. Espere pelo menos mais uma pessoa entrar.")
+            return
+        }
+        iniciarPartidaEmRede()
+    }
+
+    /** Anfitrião: monta a partida com quem está na sala e manda a cada um a sua visão. */
+    private fun iniciarPartidaEmRede() {
+        val atual = sala ?: return
+        val nomes = atual.jogadores()
+        if (nomes.size < 2) return
+        atual.fecharEntrada()
+        val partida = Partida(nomes, proximoInicio % nomes.size, Random.Default, -1, comCoringa)
+        proximoInicio = (proximoInicio + 1) % nomes.size
+        val nova = MesaDeJogo(partida)
+        mesa = nova
+        modo = Modo.ANFITRIAO
+        diag.registrar("ação: começar jogo em rede com ${nomes.size} jogadores")
+        mostrarJogo()
+        distribuir(nova.inicio(), "INICIO")
+    }
+
+    /** Anfitrião: aplica a sua própria entrega e manda a dos outros pelo Bluetooth. */
+    private fun distribuir(entregas: Map<Int, Entrega>, comando: String) {
+        val atual = mesa ?: return
+        for ((indice, entrega) in entregas) {
+            if (indice == 0) {
+                aplicarJogada(entrega.visao, entrega.fala, entrega.foco)
+            } else {
+                val nome = atual.partida.jogadores[indice].nome
+                sala?.enviarPara(nome, Protocolo.jogada(comando, entrega.fala, entrega.foco, entrega.visao.codificar()))
+            }
+        }
+    }
+
+    /** Anfitrião: se alguém saiu no meio da partida, ela termina sem vencedor. */
+    private fun verificarSaidas(nomes: List<String>) {
+        if (modo != Modo.ANFITRIAO) return
+        val atual = mesa ?: return
+        if (atual.partida.terminada) return
+        val sairam = atual.partida.jogadores.map { it.nome }.filter { it !in nomes }
+        if (sairam.isEmpty()) return
+        distribuir(
+            atual.encerrarComEmpate("${sairam.joinToString(" e ")} saiu da sala. A partida terminou sem vencedor."),
+            "JOGADA"
         )
-        proximoInicio = 1 - proximoInicio
-        travada = false
+    }
+
+    private fun voltarParaSala() {
+        val atual = sala
+        if (atual == null) {
+            mostrarMenu()
+            return
+        }
+        val anfitriao = atual.souAnfitriao
+        if (anfitriao) atual.abrirEntrada()
+        modo = Modo.LOCAL
+        mesa = null
+        visao = null
+        aguardando = false
+        mostrarTelaBt()
+        estadoSala()
+        dizer(
+            if (anfitriao) {
+                "De volta à sala. Escolha o jogo e toque em começar jogo quando todos estiverem prontos."
+            } else {
+                "De volta à sala. Aguarde o anfitrião começar outra partida."
+            }
+        )
+        focar(tvSala)
+    }
+
+    private fun aoTocarNova() {
+        if (modo == Modo.ANFITRIAO) iniciarPartidaEmRede() else novaPartida()
+    }
+
+    /** Mostra a tela do jogo com a mesa vazia, pronta para receber uma partida nova. */
+    private fun mostrarJogo() {
+        visivel(menu, false)
+        visivel(telaBluetooth, false)
+        visivel(telaDeJogo, true)
         selecionadas.clear()
         botoesDeCarta.clear()
         gridMao.removeAllViews()
+        aguardando = false
+    }
+
+    // ---------- partida ----------
+
+    private fun novaPartida() {
+        val partida = Partida(listOf("Você", "Computador"), proximoInicio, Random.Default, -1, comCoringa)
+        proximoInicio = 1 - proximoInicio
+        val nova = MesaDeJogo(partida)
+        mesa = nova
+        modo = Modo.LOCAL
+        mostrarJogo()
         diag.registrar("ação: nova partida")
 
-        val coringa = partida.coringa
-        var fala = if (coringa != null) {
-            "Nova partida de cacheta. O coringa é ${coringa.nomeFalado}. "
-        } else {
-            "Nova partida de pife. Não há coringa. "
-        }
-        fala += "Você recebeu ${Regras.CARTAS_POR_JOGADOR} cartas."
-        if (partida.vezDe !== humano) {
-            fala += " " + jogarComputador().joinToString(" ")
-        }
+        var fala = nova.abertura()
+        if (partida.jogadorDaVez != 0) fala += " " + jogarComputador().joinToString(" ")
+        visao = partida.visaoPara(0)
         atualizar()
         fala += fraseDaVez()
         anunciar(fala) { focar(if (fimDeJogo()) tvStatus else tvTituloMao) }
     }
 
+    private fun bloqueado(): Boolean = ocupado || aguardando
+
     private fun comprarDoBolo() {
-        if (ocupado || !suaVez() || partida.fase != Fase.COMPRAR) return
+        val v = visao ?: return
+        if (bloqueado() || !v.suaVez || v.fase != Fase.COMPRAR) return
         diag.registrar("ação: comprar do bolo")
-        resolverCompra(partida.comprarDoBolo())
+        fazer(Acao.Comprar)
     }
 
     private fun pegarDescarte() {
-        if (ocupado || !suaVez() || partida.fase != Fase.COMPRAR) return
+        val v = visao ?: return
+        if (bloqueado() || !v.suaVez || v.fase != Fase.COMPRAR) return
         diag.registrar("ação: pegar descarte")
-        resolverCompra(partida.pegarDescarte())
-    }
-
-    private fun resolverCompra(resultado: Resultado) {
-        atualizar()
-        // Depois de comprar, o foco vai para a própria carta comprada.
-        anunciar(resultado.mensagem) {
-            if (resultado.ok) focar(resultado.carta?.let { botoesDeCarta[it] })
-        }
+        fazer(Acao.Pegar)
     }
 
     private fun baixarJogo() {
-        if (ocupado || !suaVez() || partida.fase != Fase.JOGAR) return
+        val v = visao ?: return
+        if (bloqueado() || !v.suaVez || v.fase != Fase.JOGAR) return
         diag.registrar("ação: baixar jogo")
-        val cartas = humano.mao.filter { it in selecionadas }
+        val cartas = v.minhaMao.filter { it in selecionadas }
         if (cartas.size < Regras.MINIMO_DO_JOGO) {
             anunciar("Selecione pelo menos três cartas para formar um jogo.") {}
             return
         }
-        val resultado = partida.baixarJogo(cartas)
-        if (!resultado.ok) {
-            anunciar(resultado.mensagem) {}
-            return
-        }
-        selecionadas.clear()
-        atualizar()
-        // As cartas baixadas somem da mão e o TalkBack se perde: volta para o título.
-        anunciar(resultado.mensagem) { focar(if (fimDeJogo()) tvStatus else tvTituloMao) }
+        fazer(Acao.Baixar(cartas))
     }
 
     private fun descartar() {
-        if (ocupado || !suaVez() || partida.fase != Fase.JOGAR) return
+        val v = visao ?: return
+        if (bloqueado() || !v.suaVez || v.fase != Fase.JOGAR) return
         diag.registrar("ação: descartar")
-        val escolhidas = humano.mao.filter { it in selecionadas }
+        val escolhidas = v.minhaMao.filter { it in selecionadas }
         if (escolhidas.size != 1) {
             anunciar("Selecione uma única carta para descartar.") {}
             return
         }
-        val resultado = partida.descartar(escolhidas[0])
-        if (!resultado.ok) {
-            anunciar(resultado.mensagem) {}
-            return
-        }
-        selecionadas.clear()
+        fazer(Acao.Descartar(escolhidas[0]))
+    }
 
-        val falas = mutableListOf(resultado.mensagem)
-        if (partida.vencedor == null) falas += jogarComputador()
-        atualizar()
-        anunciar(falas.joinToString(" ") + fraseDaVez()) {
-            focar(if (fimDeJogo()) tvStatus else tvTituloMao)
+    /** Executa a ação aqui (contra o computador ou no anfitrião) ou pede ao anfitrião (amigo). */
+    private fun fazer(acao: Acao) {
+        val atual = mesa
+        when (modo) {
+            Modo.CONVIDADO -> {
+                aguardando = true
+                sala?.enviarAcao(acao.tipo(), acao.argumentos())
+            }
+
+            Modo.ANFITRIAO -> if (atual != null) distribuir(atual.executar(0, acao), "JOGADA")
+
+            Modo.LOCAL -> if (atual != null) {
+                val entrega = atual.executar(0, acao, anunciarVez = false).getValue(0)
+                var fala = entrega.fala
+                if (entrega.ok && acao is Acao.Descartar && !atual.partida.terminada) {
+                    fala += " " + jogarComputador().joinToString(" ") + fraseDaVezSePrecisa(atual.partida)
+                }
+                aplicarJogada(atual.partida.visaoPara(0), fala, entrega.foco)
+            }
         }
     }
 
+    private fun fraseDaVezSePrecisa(partida: Partida): String =
+        if (partida.terminada) "" else " Sua vez. Compre do bolo ou pegue o descarte."
+
     /** Joga a vez do computador e devolve o que ele fez. Se ele travar, a partida termina empatada. */
     private fun jogarComputador(): List<String> {
+        val partida = mesa?.partida ?: return emptyList()
         val falas = Computador.jogarVez(partida).toMutableList()
-        if (partida.vencedor == null && partida.vezDe !== humano) {
-            travada = true
+        if (!partida.terminada && partida.jogadorDaVez != 0) {
+            partida.declararEmpate()
             falas += "Não há mais cartas para continuar. A partida terminou empatada."
         }
         return falas
     }
 
+    /** Desenha a visão nova, narra o que aconteceu e, se pedido, leva o foco do TalkBack. */
+    private fun aplicarJogada(nova: VisaoDoJogo, fala: String, foco: String) {
+        aguardando = false
+        visao = nova
+        atualizar()
+        anunciar(fala) { focarEm(foco) }
+    }
+
+    private fun focarEm(foco: String) {
+        if (fimDeJogo()) {
+            focar(tvStatus)
+            return
+        }
+        when {
+            foco == "mao" -> focar(tvTituloMao)
+            foco == "status" -> focar(tvStatus)
+            foco.startsWith("carta:") -> {
+                val carta = try {
+                    Carta.deCodigo(foco.removePrefix("carta:"))
+                } catch (e: Exception) {
+                    null
+                }
+                focar(if (carta != null) botoesDeCarta[carta] else tvTituloMao)
+            }
+        }
+    }
+
     private fun aoTocarCarta(carta: Carta) {
         diag.registrar("toque na carta ${carta.nomeFalado}")
-        if (ocupado || fimDeJogo()) return
-        if (!suaVez() || partida.fase != Fase.JOGAR) {
-            anunciar("Primeiro compre do bolo ou pegue o descarte.") {}
+        val v = visao ?: return
+        if (bloqueado() || v.fimDeJogo) return
+        if (!v.suaVez || v.fase != Fase.JOGAR) {
+            anunciar(if (v.suaVez) "Primeiro compre do bolo ou pegue o descarte." else "Ainda não é a sua vez.") {}
             return
         }
         val botao = botoesDeCarta[carta] ?: return
@@ -814,57 +1003,73 @@ class MainActivity : Activity() {
 
     // ---------- atualização da tela ----------
 
-    private fun suaVez(): Boolean = !fimDeJogo() && partida.vezDe === humano
-
-    private fun fimDeJogo(): Boolean = partida.vencedor != null || travada
+    private fun fimDeJogo(): Boolean = visao?.fimDeJogo ?: false
 
     private fun fraseDaVez(): String =
         if (fimDeJogo()) "" else " Sua vez. Compre do bolo ou pegue o descarte."
 
-    private fun textoDaSituacao(): String =
+    private fun textoDaSituacao(v: VisaoDoJogo): String =
         when {
-            partida.vencedor === humano -> "Fim de jogo. Você ganhou!"
-            partida.vencedor != null -> "Fim de jogo. O computador ganhou."
-            travada -> "Fim de jogo. Empate."
-            partida.fase == Fase.COMPRAR -> "Sua vez. Compre do bolo ou pegue o descarte."
+            v.vencedor == v.meuIndice -> "Fim de jogo. Você ganhou!"
+            v.vencedor >= 0 -> "Fim de jogo. ${v.nomes[v.vencedor]} ganhou." + esperaDoAnfitriao()
+            v.empate -> "Fim de jogo. Empate." + esperaDoAnfitriao()
+            !v.suaVez -> "Vez de ${v.nomes[v.vezDe]}."
+            v.fase == Fase.COMPRAR -> "Sua vez. Compre do bolo ou pegue o descarte."
             else -> "Selecione cartas e baixe um jogo, ou descarte uma carta."
         }
 
+    private fun esperaDoAnfitriao(): String =
+        if (modo == Modo.CONVIDADO) " Aguarde o anfitrião começar outra partida." else ""
+
     /** Atualiza só o que mudou. Reescrever itens iguais faz o TalkBack largar o foco. */
     private fun atualizar() {
-        val topo = partida.topoDoDescarte
-        definir(tvStatus, textoDaSituacao())
-        val coringa = partida.coringa
+        val v = visao ?: return
+        val topo = v.descarte
+        definir(tvStatus, textoDaSituacao(v))
+        val coringa = v.coringa
         definir(
             tvCoringa,
             if (coringa != null) "Cacheta. Coringa: ${coringa.nomeFalado}" else "Pife, sem coringa"
         )
         definir(
             tvMesa,
-            "Descarte: ${topo?.nomeFalado ?: "vazio"}. Bolo: ${plural(partida.cartasNoBolo, "carta", "cartas")}."
+            "Descarte: ${topo?.nomeFalado ?: "vazio"}. Bolo: ${plural(v.cartasNoBolo, "carta", "cartas")}."
         )
-        definir(
-            tvComputador,
-            "Computador, ${plural(computador.mao.size, "carta", "cartas")} na mão. " +
-                "Jogos na mesa: ${descreverJogos(computador.jogosNaMesa)}"
-        )
-        definir(tvMeusJogos, "Seus jogos na mesa: ${descreverJogos(humano.jogosNaMesa)}")
-        atualizarMao()
+        val total = v.nomes.size
+        for (k in 0 until tvAdversarios.size) {
+            val tv = tvAdversarios[k]
+            if (k + 1 < total) {
+                val i = (v.meuIndice + k + 1) % total
+                visivel(tv, true)
+                definir(
+                    tv,
+                    "${v.nomes[i]}, ${plural(v.quantidadeNaMao[i], "carta", "cartas")} na mão. " +
+                        "Jogos na mesa: ${descreverJogos(v.jogosNaMesa[i])}"
+                )
+            } else {
+                visivel(tv, false)
+            }
+        }
+        definir(tvMeusJogos, "Seus jogos na mesa: ${descreverJogos(v.jogosNaMesa[v.meuIndice])}")
+        atualizarMao(v)
 
-        val vez = suaVez()
-        visivel(btnComprar, vez && partida.fase == Fase.COMPRAR)
-        visivel(btnPegar, vez && partida.fase == Fase.COMPRAR && topo != null)
-        visivel(btnBaixar, vez && partida.fase == Fase.JOGAR)
-        visivel(btnDescartar, vez && partida.fase == Fase.JOGAR)
-        visivel(btnNova, fimDeJogo())
-        visivel(btnMenu, fimDeJogo())
+        val vez = v.suaVez
+        visivel(btnComprar, vez && v.fase == Fase.COMPRAR)
+        visivel(btnPegar, vez && v.fase == Fase.COMPRAR && topo != null)
+        visivel(btnBaixar, vez && v.fase == Fase.JOGAR)
+        visivel(btnDescartar, vez && v.fase == Fase.JOGAR)
+        // Contra o computador e no anfitrião, a pessoa pode começar outra; os amigos esperam.
+        visivel(btnNova, v.fimDeJogo && modo != Modo.CONVIDADO)
+        visivel(btnMenu, v.fimDeJogo)
+        definir(btnNova, if (modo == Modo.ANFITRIAO) "Jogar de novo" else "Nova partida")
+        definir(btnMenu, if (modo == Modo.LOCAL) "Trocar de jogo" else "Voltar à sala")
         if (topo != null) definir(btnPegar, "Pegar descarte: ${topo.nomeFalado}")
         visivel(btnCompartilhar, diag.temRegistros)
     }
 
     /** Mantém um botão fixo para cada carta: só entra quem chegou e só sai quem foi embora. */
-    private fun atualizarMao() {
-        val desejadas = partida.maoOrdenada(humano)
+    private fun atualizarMao(v: VisaoDoJogo) {
+        val desejadas = v.minhaMao
 
         for (carta in botoesDeCarta.keys.filter { it !in desejadas }) {
             botoesDeCarta.remove(carta)?.let { gridMao.removeView(it) }
@@ -906,7 +1111,7 @@ class MainActivity : Activity() {
         }
 
     private fun descricaoDaCarta(carta: Carta): String =
-        carta.nomeFalado + if (carta == partida.coringa) ", coringa" else ""
+        carta.nomeFalado + if (carta == visao?.coringa) ", coringa" else ""
 
     private fun marcar(botao: Button, carta: Carta, selecionada: Boolean) {
         if (Build.VERSION.SDK_INT >= 30) {
@@ -921,11 +1126,12 @@ class MainActivity : Activity() {
     private fun estilizar(botao: Button, carta: Carta, selecionada: Boolean) {
         val vermelho = carta.naipe == Naipe.OUROS || carta.naipe == Naipe.COPAS
         botao.setTextColor(if (vermelho) COR_VERMELHO else Color.BLACK)
-        val borda = if (carta == partida.coringa) COR_CORINGA else COR_BORDA
+        val coringa = carta == visao?.coringa
+        val borda = if (coringa) COR_CORINGA else COR_BORDA
         botao.background = if (selecionada) {
             fundo(COR_SELECAO, Color.WHITE, 4)
         } else {
-            fundo(Color.WHITE, borda, if (carta == partida.coringa) 4 else 2)
+            fundo(Color.WHITE, borda, if (coringa) 4 else 2)
         }
     }
 
@@ -933,9 +1139,11 @@ class MainActivity : Activity() {
 
     /** Fala o texto e só depois de a voz terminar chama [depois]. Enquanto isso, ignora toques. */
     private fun anunciar(texto: String, depois: () -> Unit) {
+        falasPendentes++
         ocupado = true
         voz.falar(texto) {
-            ocupado = false
+            falasPendentes--
+            ocupado = falasPendentes > 0
             depois()
         }
     }

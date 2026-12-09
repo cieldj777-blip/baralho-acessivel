@@ -22,7 +22,21 @@ object Protocolo {
             .take(maximo)
             .trim()
 
-    fun ola(nome: String): String = "OLA|${limpar(nome)}"
+    /** Nomes de jogador também não podem ter os separadores usados dentro do jogo (vírgula, #, /, ~). */
+    fun limparNome(texto: String): String =
+        limpar(texto.replace(",", " ").replace("#", " ").replace("/", " ").replace("~", " "))
+
+    fun ola(nome: String): String = "OLA|${limparNome(nome)}"
+
+    /** Pedido de jogada de um amigo para o anfitrião: ACAO|tipo|argumentos. */
+    fun acao(tipo: String, argumentos: String): String = "ACAO|$tipo|$argumentos"
+
+    /** Resposta do anfitrião a um jogador: JOGADA|fala|foco|visão (ou INICIO|... na primeira). */
+    fun jogada(comando: String, fala: String, foco: String, visao: String): String =
+        "$comando|${limpar(fala, 600)}|${limpar(foco, 40)}|$visao"
+
+    /** Como [partes], mas com até [limite] pedaços. */
+    fun partes(linha: String, limite: Int): List<String> = linha.split("|", limit = limite)
 
     fun sala(nomes: List<String>): String = "SALA|" + nomes.joinToString(";")
 
@@ -38,7 +52,7 @@ object Protocolo {
 
     /** Evita dois jogadores com o mesmo nome na sala. */
     fun nomeUnico(desejado: String, jaUsados: List<String>): String {
-        val base = limpar(desejado).ifEmpty { "Amigo" }
+        val base = limparNome(desejado).ifEmpty { "Amigo" }
         if (base !in jaUsados) return base
         var numero = 2
         while ("$base $numero" in jaUsados) numero++

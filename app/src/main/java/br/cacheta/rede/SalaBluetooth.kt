@@ -36,6 +36,12 @@ class SalaBluetooth(
 
         fun aoReceberMensagem(de: String, texto: String)
 
+        /** Anfitrião: um amigo pediu uma jogada. */
+        fun aoReceberAcao(de: String, tipo: String, argumentos: String)
+
+        /** Amigo: o anfitrião mandou uma jogada ou o início da partida (comando "JOGADA" ou "INICIO"). */
+        fun aoReceberJogo(comando: String, fala: String, foco: String, visao: String)
+
         /** Avisos soltos: alguém entrou, alguém saiu. */
         fun aoAvisar(texto: String)
 
@@ -53,7 +59,22 @@ class SalaBluetooth(
 
     private val principal = Handler(Looper.getMainLooper())
     private val escritor = Executors.newSingleThreadExecutor()
-    private val meuNome: String = Protocolo.limpar(meuNome).ifEmpty { "Jogador" }
+    private val meuNome: String = Protocolo.limparNome(meuNome).ifEmpty { "Jogador" }
+
+    /** Durante a partida ninguém novo entra na sala. */
+    @Volatile
+    private var entradaFechada = false
+
+    fun fecharEntrada() {
+        entradaFechada = true
+    }
+
+    fun abrirEntrada() {
+        entradaFechada = false
+    }
+
+    /** Nomes na sala, o do anfitrião primeiro; é a ordem dos jogadores na partida. */
+    fun jogadores(): List<String> = nomesDosJogadores()
 
     private val amigos = ArrayList<Amigo>() // só no anfitrião
     private var servidor: BluetoothServerSocket? = null
@@ -132,7 +153,7 @@ class SalaBluetooth(
             "OLA" -> {
                 if (amigo.nome.isNotEmpty()) return
                 val entrada = synchronized(amigos) {
-                    if (amigos.size >= Protocolo.MAXIMO_DE_AMIGOS) {
+                    if (entradaFechada || amigos.size >= Protocolo.MAXIMO_DE_AMIGOS) {
                         false
                     } else {
                         val usados = listOf(meuNome) + amigos.map { it.nome }
@@ -158,7 +179,25 @@ class SalaBluetooth(
                     if (outro !== amigo && outro.nome.isNotEmpty()) enviar(outro.saida, repasse)
                 }
             }
+
+            "ACAO" -> {
+                if (amigo.nome.isEmpty() || partes.size < 3) return
+                val tipo = partes[1]
+                val argumentos = partes[2]
+                principal.post { ouvinte.aoReceberAcao(amigo.nome, tipo, argumentos) }
+            }
         }
+    }
+
+    /** Anfitrião: manda uma linha só para o amigo com esse nome. */
+    fun enviarPara(nome: String, linha: String) {
+        val amigo = copiaDosAmigos().firstOrNull { it.nome == nome } ?: return
+        enviar(amigo.saida, linha)
+    }
+
+    /** Amigo: pede uma jogada ao anfitrião. */
+    fun enviarAcao(tipo: String, argumentos: String) {
+        enviar(saidaDoAnfitriao, Protocolo.acao(tipo, argumentos))
     }
 
     private fun copiaDosAmigos(): List<Amigo> = synchronized(amigos) { ArrayList(amigos) }
@@ -246,6 +285,13 @@ class SalaBluetooth(
                     val de = partes[1]
                     val texto = partes[2]
                     principal.post { ouvinte.aoReceberMensagem(de, texto) }
+                }
+            }
+
+            "JOGADA", "INICIO" -> {
+                val p = Protocolo.partes(linha, 4)
+                if (p.size == 4) {
+                    principal.post { ouvinte.aoReceberJogo(p[0], p[1], p[2], p[3]) }
                 }
             }
         }

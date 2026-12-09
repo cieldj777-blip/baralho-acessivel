@@ -42,4 +42,24 @@ class ProtocoloTest {
         assertEquals("Ana 3", Protocolo.nomeUnico("Ana", listOf("Ana", "Ana 2")))
         assertEquals("Amigo", Protocolo.nomeUnico("  ", listOf("Maciel")))
     }
+
+    @Test
+    fun nomesNaoTemSeparadoresDoJogo() {
+        assertEquals("Ana Maria", Protocolo.limparNome("Ana,Maria"))
+        assertEquals("a b c d", Protocolo.limparNome("a#b/c~d"))
+    }
+
+    @Test
+    fun jogadaGuardaAVisaoInteira() {
+        val linha = Protocolo.jogada("JOGADA", "Ana descartou o Ás de copas. Vez de Beto.", "mao", "1#7P#0")
+        val p = Protocolo.partes(linha, 4)
+        assertEquals(listOf("JOGADA", "Ana descartou o Ás de copas. Vez de Beto.", "mao", "1#7P#0"), p)
+        assertFalse(linha.contains("\n"))
+    }
+
+    @Test
+    fun acaoIdaEVolta() {
+        val p = Protocolo.partes(Protocolo.acao("BAIXAR", "7P,8P,9P"))
+        assertEquals(listOf("ACAO", "BAIXAR", "7P,8P,9P"), p)
+    }
 }

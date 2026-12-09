@@ -3,11 +3,11 @@ package br.cacheta.regras
 import kotlin.random.Random
 
 /** Os quatro naipes do baralho. O texto em "nome" é o que será falado. */
-enum class Naipe(val nome: String) {
-    PAUS("paus"),
-    OUROS("ouros"),
-    COPAS("copas"),
-    ESPADAS("espadas")
+enum class Naipe(val nome: String, val letra: Char) {
+    PAUS("paus", 'P'),
+    OUROS("ouros", 'O'),
+    COPAS("copas", 'C'),
+    ESPADAS("espadas", 'E')
 }
 
 /**
@@ -24,7 +24,17 @@ data class Carta(val valor: Int, val naipe: Naipe) {
     val nomeFalado: String
         get() = "${nomeDoValor(valor)} de ${naipe.nome}"
 
+    /** Código curto para trocar cartas entre os celulares, por exemplo "7P" (sete de paus) ou "13O". */
+    val codigo: String
+        get() = "$valor${naipe.letra}"
+
     companion object {
+        /** Faz o caminho contrário de [codigo]. Lança exceção se o texto não for um código de carta. */
+        fun deCodigo(texto: String): Carta {
+            val naipe = Naipe.values().first { it.letra == texto.last() }
+            return Carta(texto.dropLast(1).toInt(), naipe)
+        }
+
         fun nomeDoValor(valor: Int): String = when (valor) {
             1 -> "Ás"
             2 -> "Dois"

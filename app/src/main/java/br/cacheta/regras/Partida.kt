@@ -50,6 +50,17 @@ class Partida(
     var vencedor: Jogador? = null
         private set
 
+    /** Verdadeiro se a partida terminou sem vencedor (por exemplo, acabaram as cartas ou alguém saiu). */
+    var empatada: Boolean = false
+        private set
+
+    val terminada: Boolean
+        get() = vencedor != null || empatada
+
+    fun declararEmpate() {
+        if (vencedor == null) empatada = true
+    }
+
     init {
         require(nomes.size in 2..5) { "A cacheta é jogada por 2 a 5 pessoas." }
         require(quemComeca in nomes.indices) { "Jogador inicial inválido." }
@@ -93,11 +104,38 @@ class Partida(
     fun maoOrdenada(jogador: Jogador): List<Carta> =
         jogador.mao.sortedWith(compareBy({ it.naipe.ordinal }, { it.valor }))
 
+    /**
+     * O que o jogador [indice] pode ver da partida: tudo que está na mesa, mas só a própria mão.
+     * É isso que cada celular recebe no jogo em rede.
+     */
+    fun visaoPara(indice: Int): VisaoDoJogo =
+        VisaoDoJogo(
+            comCoringa = coringa != null,
+            coringa = coringa,
+            meuIndice = indice,
+            nomes = jogadores.map { it.nome },
+            vezDe = jogadorDaVez,
+            fase = fase,
+            vencedor = vencedor?.let { jogadores.indexOf(it) } ?: -1,
+            empate = empatada,
+            quantidadeNaMao = jogadores.map { it.mao.size },
+            descarte = topoDoDescarte,
+            cartasNoBolo = cartasNoBolo,
+            minhaMao = maoOrdenada(jogadores[indice]),
+            jogosNaMesa = jogadores.map { jogador -> jogador.jogosNaMesa.map { it.toList() } }
+        )
+
     fun comprarDoBolo(): Resultado {
         impedimento(Fase.COMPRAR)?.let { return it }
 
         if (bolo.isEmpty()) reabastecerBolo()
-        if (bolo.isEmpty()) return erro("Não há mais cartas para comprar.")
+        if (bolo.isEmpty()) {
+            if (descarte.isEmpty()) {
+                declararEmpate()
+                return erro("Não há mais cartas para continuar. A partida terminou empatada.")
+            }
+            return erro("O bolo acabou. Pegue o descarte.")
+        }
 
         val carta = bolo.removeAt(bolo.lastIndex)
         vezDe.mao.add(carta)
@@ -187,7 +225,7 @@ class Partida(
     }
 
     private fun impedimento(faseEsperada: Fase): Resultado? {
-        if (vencedor != null) return erro("A partida já terminou.")
+        if (terminada) return erro("A partida já terminou.")
         if (fase != faseEsperada) {
             return if (faseEsperada == Fase.COMPRAR) {
                 erro("Agora é hora de baixar jogos ou descartar, e não de comprar.")
