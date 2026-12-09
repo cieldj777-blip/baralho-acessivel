@@ -31,6 +31,7 @@ import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.GridLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -88,6 +89,9 @@ class MainActivity : Activity() {
     private lateinit var tvMeusJogos: TextView
     private lateinit var tvTituloMao: TextView
     private lateinit var gridMao: GridLayout
+    private lateinit var lequeMao: LinearLayout
+    private lateinit var rolagemLeque: HorizontalScrollView
+    private lateinit var btnLeque: Button
     private lateinit var btnComprar: Button
     private lateinit var btnPegar: Button
     private lateinit var btnBaixar: Button
@@ -203,6 +207,18 @@ class MainActivity : Activity() {
         tvTituloMao = texto(20f, negrito = true, titulo = true).apply { text = "Suas cartas" }
 
         gridMao = GridLayout(this).apply { columnCount = 5 }
+        lequeMao = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            clipChildren = false
+            clipToPadding = false
+            setPadding(dp(36), dp(34), dp(36), dp(10))
+        }
+        rolagemLeque = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipChildren = false
+            clipToPadding = false
+            addView(lequeMao)
+        }
 
         btnComprar = botaoAcao("Comprar do bolo") { comprarDoBolo() }
         btnPegar = botaoAcao("Pegar descarte") { pegarDescarte() }
@@ -218,6 +234,7 @@ class MainActivity : Activity() {
         val btnPife = botaoAcao("Jogar pife, sem coringa") { iniciarJogo(false) }
 
         val btnBluetooth = botaoAcao("Jogar pelo Bluetooth, com amigos") { abrirBluetooth() }
+        btnLeque = botaoAcao(rotuloDoLeque()) { alternarLeque() }
         val btnAtualizar = botaoAcao("Verificar atualização") { verificarAtualizacao() }
         val tvVersao = texto().apply { text = "Versão instalada: ${versaoInstalada().second}" }
 
@@ -227,6 +244,7 @@ class MainActivity : Activity() {
             addView(btnCacheta)
             addView(btnPife)
             addView(btnBluetooth)
+            addView(btnLeque)
             addView(btnAtualizar)
             addView(tvVersao)
         }
@@ -235,7 +253,7 @@ class MainActivity : Activity() {
         telaBluetooth.visibility = View.GONE
 
         telaDeJogo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for (item in listOf(tvStatus, tvCoringa, tvMesa) + tvAdversarios + listOf(tvMeusJogos, tvTituloMao, gridMao)) {
+        for (item in listOf(tvStatus, tvCoringa, tvMesa) + tvAdversarios + listOf(tvMeusJogos, tvTituloMao, gridMao, rolagemLeque)) {
             telaDeJogo.addView(item, LinearLayout.LayoutParams(MATCH, WRAP))
         }
         for (botao in listOf(btnComprar, btnPegar, btnBaixar, btnDescartar, btnNova, btnMenu, btnDiag, btnCompartilhar)) {
@@ -303,6 +321,33 @@ class MainActivity : Activity() {
         comCoringa = cacheta
         proximoInicio = 0
         novaPartida()
+    }
+
+    // ---------- aparência da mão ----------
+
+    /** 0 = automático (leque só sem leitor de tela), 1 = sempre leque, 2 = sempre grade. */
+    private var preferenciaDeLeque: Int
+        get() = getSharedPreferences("cacheta", MODE_PRIVATE).getInt("leque", 0)
+        set(valor) = getSharedPreferences("cacheta", MODE_PRIVATE).edit().putInt("leque", valor).apply()
+
+    private fun usarLeque(): Boolean =
+        when (preferenciaDeLeque) {
+            1 -> true
+            2 -> false
+            else -> !voz.leitorDeTelaLigado()
+        }
+
+    private fun rotuloDoLeque(): String =
+        "Cartas em leque: " + when (preferenciaDeLeque) {
+            1 -> "sempre"
+            2 -> "nunca"
+            else -> "automático, só sem leitor de tela"
+        }
+
+    private fun alternarLeque() {
+        preferenciaDeLeque = (preferenciaDeLeque + 1) % 3
+        definir(btnLeque, rotuloDoLeque())
+        voz.falar(rotuloDoLeque())
     }
 
     // ---------- atualização ----------
@@ -900,6 +945,7 @@ class MainActivity : Activity() {
         selecionadas.clear()
         botoesDeCarta.clear()
         gridMao.removeAllViews()
+        lequeMao.removeAllViews()
         aguardando = false
     }
 
@@ -1113,9 +1159,16 @@ class MainActivity : Activity() {
     /** Mantém um botão fixo para cada carta: só entra quem chegou e só sai quem foi embora. */
     private fun atualizarMao(v: VisaoDoJogo) {
         val desejadas = v.minhaMao
+        val leque = usarLeque()
+        val destino: ViewGroup = if (leque) lequeMao else gridMao
+        val outro: ViewGroup = if (leque) gridMao else lequeMao
+
+        visivel(rolagemLeque, leque)
+        visivel(gridMao, !leque)
+        if (outro.childCount > 0) outro.removeAllViews() // só ao trocar de aparência
 
         for (carta in botoesDeCarta.keys.filter { it !in desejadas }) {
-            botoesDeCarta.remove(carta)?.let { gridMao.removeView(it) }
+            botoesDeCarta.remove(carta)?.let { (it.parent as? ViewGroup)?.removeView(it) }
             selecionadas.remove(carta)
         }
         for (carta in desejadas) {
@@ -1123,10 +1176,52 @@ class MainActivity : Activity() {
         }
 
         val esperado = desejadas.map { botoesDeCarta.getValue(it) }
-        val atual = (0 until gridMao.childCount).map { gridMao.getChildAt(it) }
+        val atual = (0 until destino.childCount).map { destino.getChildAt(it) }
         if (atual != esperado) {
-            gridMao.removeAllViews()
-            for (botao in esperado) gridMao.addView(botao)
+            destino.removeAllViews()
+            for ((i, botao) in esperado.withIndex()) {
+                botao.layoutParams = if (leque) parametrosDoLeque(i) else parametrosDaGrade()
+                destino.addView(botao)
+            }
+        }
+        posicionarCartas(esperado, leque)
+    }
+
+    private fun parametrosDaGrade() =
+        GridLayout.LayoutParams(
+            GridLayout.spec(GridLayout.UNDEFINED),
+            GridLayout.spec(GridLayout.UNDEFINED, 1f)
+        ).apply {
+            width = 0
+            height = WRAP
+            setMargins(dp(3), dp(3), dp(3), dp(3))
+            setGravity(Gravity.FILL_HORIZONTAL)
+        }
+
+    private fun parametrosDoLeque(indice: Int) =
+        LinearLayout.LayoutParams(dp(64), dp(96)).apply {
+            if (indice > 0) leftMargin = -dp(26)
+        }
+
+    /** No leque as cartas giram a partir de baixo; as selecionadas sobem. Na grade, ficam retas. */
+    private fun posicionarCartas(botoes: List<Button>, leque: Boolean) {
+        val n = botoes.size
+        for ((i, botao) in botoes.withIndex()) {
+            val carta = botoesDeCarta.entries.firstOrNull { it.value === botao }?.key
+            val selecionada = carta != null && carta in selecionadas
+            if (!leque) {
+                botao.rotation = 0f
+                botao.translationY = 0f
+                botao.elevation = 0f
+                continue
+            }
+            val meio = (n - 1) / 2f
+            val desvio = i - meio
+            botao.pivotX = dp(32).toFloat()
+            botao.pivotY = dp(96).toFloat()
+            botao.rotation = desvio * 4.5f
+            botao.translationY = desvio * desvio * dp(1) * 0.8f - if (selecionada) dp(18) else 0
+            botao.elevation = i.toFloat()
         }
     }
 
@@ -1140,15 +1235,6 @@ class MainActivity : Activity() {
             minimumHeight = dp(84)
             minimumWidth = 0
             contentDescription = descricaoDaCarta(carta)
-            layoutParams = GridLayout.LayoutParams(
-                GridLayout.spec(GridLayout.UNDEFINED),
-                GridLayout.spec(GridLayout.UNDEFINED, 1f)
-            ).apply {
-                width = 0
-                height = WRAP
-                setMargins(dp(3), dp(3), dp(3), dp(3))
-                setGravity(Gravity.FILL_HORIZONTAL)
-            }
             setOnClickListener { aoTocarCarta(carta) }
             estilizar(this, carta, false)
         }
@@ -1164,6 +1250,9 @@ class MainActivity : Activity() {
             botao.contentDescription = descricaoDaCarta(carta) + if (selecionada) ", selecionada" else ""
         }
         estilizar(botao, carta, selecionada)
+        if (lequeMao.indexOfChild(botao) >= 0) {
+            posicionarCartas((0 until lequeMao.childCount).map { lequeMao.getChildAt(it) as Button }, true)
+        }
     }
 
     private fun estilizar(botao: Button, carta: Carta, selecionada: Boolean) {
