@@ -218,6 +218,8 @@ class MainActivity : Activity() {
         val btnPife = botaoAcao("Jogar pife, sem coringa") { iniciarJogo(false) }
 
         val btnBluetooth = botaoAcao("Jogar pelo Bluetooth, com amigos") { abrirBluetooth() }
+        val btnAtualizar = botaoAcao("Verificar atualização") { verificarAtualizacao() }
+        val tvVersao = texto().apply { text = "Versão instalada: ${versaoInstalada().second}" }
 
         menu = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -225,6 +227,8 @@ class MainActivity : Activity() {
             addView(btnCacheta)
             addView(btnPife)
             addView(btnBluetooth)
+            addView(btnAtualizar)
+            addView(tvVersao)
         }
 
         telaBluetooth = montarTelaBluetooth()
@@ -299,6 +303,45 @@ class MainActivity : Activity() {
         comCoringa = cacheta
         proximoInicio = 0
         novaPartida()
+    }
+
+    // ---------- atualização ----------
+
+    /** Número e nome da versão instalada. */
+    @Suppress("DEPRECATION")
+    private fun versaoInstalada(): Pair<Int, String> =
+        try {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            Pair(info.versionCode, info.versionName ?: "")
+        } catch (e: Exception) {
+            Pair(0, "desconhecida")
+        }
+
+    private fun verificarAtualizacao() {
+        voz.falar("Procurando atualização.")
+        Atualizador.verificar(versaoInstalada().first) { resultado ->
+            when (resultado) {
+                is Atualizador.Resultado.EmDia -> voz.falar("Você já está com a versão mais nova.")
+                is Atualizador.Resultado.Falha -> voz.falar(resultado.motivo)
+                is Atualizador.Resultado.Nova -> {
+                    voz.falar("Há uma versão nova, a número ${resultado.numero}.")
+                    AlertDialog.Builder(this)
+                        .setMessage("Há uma versão nova, a número ${resultado.numero}. Deseja atualizar agora?")
+                        .setPositiveButton("Atualizar") { _, _ ->
+                            try {
+                                startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(resultado.link)))
+                                voz.falar(
+                                    "Baixando. Quando terminar, abra o arquivo baixado e toque em instalar."
+                                )
+                            } catch (e: Exception) {
+                                voz.falar("Não consegui abrir o endereço da atualização.")
+                            }
+                        }
+                        .setNegativeButton("Agora não", null)
+                        .show()
+                }
+            }
+        }
     }
 
     // ---------- Bluetooth ----------

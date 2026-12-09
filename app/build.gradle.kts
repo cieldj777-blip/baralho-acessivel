@@ -11,8 +11,10 @@ android {
         applicationId = "br.cacheta.acessivel"
         minSdk = 28
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.4.0"
+        // No GitHub, o número da execução vira o número da versão (a mesma do nome da Release).
+        val numeroDaVersao = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 9
+        versionCode = numeroDaVersao
+        versionName = "0.4.$numeroDaVersao"
     }
 
     // Chave de depuração fixa (não é segredo): assim cada versão nova instala por cima da anterior.
