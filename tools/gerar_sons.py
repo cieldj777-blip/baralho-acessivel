@@ -1,0 +1,51 @@
+"""Gera os sons do jogo (sem baixar nada): arquivos WAV em app/src/main/res/raw."""
+import numpy as np, wave, os
+TX = 22050
+rng = np.random.default_rng(7)
+saida = os.path.join(os.path.dirname(__file__), "..", "app", "src", "main", "res", "raw")
+
+def salvar(nome, x):
+    x = x / max(1e-9, np.max(np.abs(x))) * 0.8
+    dados = (x * 32767).astype("<i2").tobytes()
+    with wave.open(os.path.join(saida, nome + ".wav"), "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(TX); w.writeframes(dados)
+
+def t(d): return np.arange(int(TX * d)) / TX
+
+def ruido_filtrado(d, brilho):
+    r = rng.standard_normal(int(TX * d))
+    # passa-baixa simples: média móvel; brilho maior = menos suavização
+    k = max(1, int(round(12 / brilho)))
+    return np.convolve(r, np.ones(k) / k, mode="same")
+
+def estalo(d=0.12, brilho=3.0, grave=140):
+    x = ruido_filtrado(d, brilho) * np.exp(-t(d) * 38)
+    x += 0.5 * np.sin(2 * np.pi * grave * t(d)) * np.exp(-t(d) * 45)
+    return x
+
+def deslize(d=0.2, brilho=4.0):
+    tt = t(d)
+    env = np.sin(np.pi * tt / d) ** 2
+    return ruido_filtrado(d, brilho) * env
+
+def sino(f, d=0.5, forca=1.0):
+    tt = t(d)
+    return forca * (np.sin(2*np.pi*f*tt) + 0.4*np.sin(2*np.pi*2*f*tt)) * np.exp(-tt * 7)
+
+def junta(partes, total):
+    out = np.zeros(int(TX * total))
+    for inicio, p in partes:
+        i = int(TX * inicio); out[i:i+len(p)] += p[:len(out)-i]
+    return out
+
+salvar("descartar", estalo())
+salvar("comprar", deslize(0.22, 4.0))
+salvar("pegar", deslize(0.2, 2.5))
+salvar("baixar", junta([(0.0, estalo(0.09, 3.5, 160)), (0.09, estalo(0.09, 3.0, 150)), (0.18, estalo(0.12, 2.6, 130))], 0.34))
+embaralhar = junta([(0.05 * i, estalo(0.05, 4.5, 200) * (0.5 + 0.5 * rng.random())) for i in range(18)], 1.0)
+salvar("embaralhar", embaralhar)
+salvar("selecionar", estalo(0.045, 5.0, 300))
+salvar("vez", junta([(0.0, sino(880, 0.45, 0.8)), (0.16, sino(1320, 0.5, 0.8))], 0.7))
+salvar("vitoria", junta([(0.0, sino(523, 0.5)), (0.14, sino(659, 0.5)), (0.28, sino(784, 0.5)), (0.42, sino(1047, 0.8))], 1.3))
+salvar("fim", junta([(0.0, sino(392, 0.5)), (0.2, sino(330, 0.8))], 1.1))
+print("ok")

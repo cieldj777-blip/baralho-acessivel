@@ -66,6 +66,7 @@ class MainActivity : Activity() {
     private val handler = Handler(Looper.getMainLooper())
     private val diag = Diagnostico()
     private lateinit var voz: Voz
+    private lateinit var sons: Sons
 
     private enum class Modo { LOCAL, ANFITRIAO, CONVIDADO }
 
@@ -92,6 +93,7 @@ class MainActivity : Activity() {
     private lateinit var lequeMao: LinearLayout
     private lateinit var rolagemLeque: HorizontalScrollView
     private lateinit var btnLeque: Button
+    private lateinit var btnSons: Button
     private lateinit var btnComprar: Button
     private lateinit var btnPegar: Button
     private lateinit var btnBaixar: Button
@@ -133,6 +135,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         voz = Voz(this, diag)
+        sons = Sons(this)
+        sons.ligados = getSharedPreferences("cacheta", MODE_PRIVATE).getBoolean("sons", true)
         setContentView(montarTela())
         mostrarMenu()
     }
@@ -141,6 +145,7 @@ class MainActivity : Activity() {
         pararBluetooth()
         handler.removeCallbacksAndMessages(null)
         voz.encerrar()
+        sons.encerrar()
         super.onDestroy()
     }
 
@@ -235,6 +240,7 @@ class MainActivity : Activity() {
 
         val btnBluetooth = botaoAcao("Jogar pelo Bluetooth, com amigos") { abrirBluetooth() }
         btnLeque = botaoAcao(rotuloDoLeque()) { alternarLeque() }
+        btnSons = botaoAcao(rotuloDosSons()) { alternarSons() }
         val btnAtualizar = botaoAcao("Verificar atualização") { verificarAtualizacao() }
         val tvVersao = texto().apply { text = "Versão instalada: ${versaoInstalada().second}" }
 
@@ -245,6 +251,7 @@ class MainActivity : Activity() {
             addView(btnPife)
             addView(btnBluetooth)
             addView(btnLeque)
+            addView(btnSons)
             addView(btnAtualizar)
             addView(tvVersao)
         }
@@ -348,6 +355,16 @@ class MainActivity : Activity() {
         preferenciaDeLeque = (preferenciaDeLeque + 1) % 3
         definir(btnLeque, rotuloDoLeque())
         voz.falar(rotuloDoLeque())
+    }
+
+    private fun rotuloDosSons(): String = "Sons do jogo: " + if (sons.ligados) "ligados" else "desligados"
+
+    private fun alternarSons() {
+        sons.ligados = !sons.ligados
+        getSharedPreferences("cacheta", MODE_PRIVATE).edit().putBoolean("sons", sons.ligados).apply()
+        definir(btnSons, rotuloDosSons())
+        voz.falar(rotuloDosSons())
+        sons.tocar("descartar")
     }
 
     // ---------- atualização ----------
@@ -963,6 +980,7 @@ class MainActivity : Activity() {
         var fala = nova.abertura()
         if (partida.jogadorDaVez != 0) fala += " " + jogarComputador().joinToString(" ")
         visao = partida.visaoPara(0)
+        sons.tocar("embaralhar")
         atualizar()
         fala += fraseDaVez()
         anunciar(fala) { focar(if (fimDeJogo()) tvStatus else tvTituloMao) }
@@ -1047,6 +1065,7 @@ class MainActivity : Activity() {
     /** Desenha a visão nova, narra o que aconteceu e, se pedido, leva o foco do TalkBack. */
     private fun aplicarJogada(nova: VisaoDoJogo, fala: String, foco: String) {
         aguardando = false
+        sons.aoMudarAVisao(visao, nova) { atraso, tocar -> handler.postDelayed(tocar, atraso) }
         visao = nova
         atualizar()
         anunciar(fala) { focarEm(foco) }
@@ -1080,6 +1099,7 @@ class MainActivity : Activity() {
             return
         }
         val botao = botoesDeCarta[carta] ?: return
+        sons.tocar("selecionar", 0.7f)
         if (carta in selecionadas) {
             selecionadas.remove(carta)
             marcar(botao, carta, false)
