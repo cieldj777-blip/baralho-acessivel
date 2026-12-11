@@ -94,6 +94,7 @@ class MainActivity : Activity() {
     private lateinit var rolagemLeque: HorizontalScrollView
     private lateinit var btnLeque: Button
     private lateinit var btnSons: Button
+    private lateinit var btnVoz: Button
     private lateinit var btnComprar: Button
     private lateinit var btnPegar: Button
     private lateinit var btnBaixar: Button
@@ -134,7 +135,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        voz = Voz(this, diag)
+        voz = Voz(this, diag, getSharedPreferences("cacheta", MODE_PRIVATE).getString("motor", null))
         sons = Sons(this)
         sons.ligados = getSharedPreferences("cacheta", MODE_PRIVATE).getBoolean("sons", true)
         setContentView(montarTela())
@@ -241,6 +242,7 @@ class MainActivity : Activity() {
         val btnBluetooth = botaoAcao("Jogar pelo Bluetooth, com amigos") { abrirBluetooth() }
         btnLeque = botaoAcao(rotuloDoLeque()) { alternarLeque() }
         btnSons = botaoAcao(rotuloDosSons()) { alternarSons() }
+        btnVoz = botaoAcao(rotuloDaVoz()) { alternarVoz() }
         val btnAtualizar = botaoAcao("Verificar atualização") { verificarAtualizacao() }
         val tvVersao = texto().apply { text = "Versão instalada: ${versaoInstalada().second}" }
 
@@ -252,6 +254,7 @@ class MainActivity : Activity() {
             addView(btnBluetooth)
             addView(btnLeque)
             addView(btnSons)
+            addView(btnVoz)
             addView(btnAtualizar)
             addView(tvVersao)
         }
@@ -355,6 +358,21 @@ class MainActivity : Activity() {
         preferenciaDeLeque = (preferenciaDeLeque + 1) % 3
         definir(btnLeque, rotuloDoLeque())
         voz.falar(rotuloDoLeque())
+    }
+
+    private fun rotuloDaVoz(): String = "Voz do jogo: " + voz.rotuloDoMotor(voz.pacoteDoMotor) + ". Toque para trocar."
+
+    /** Passa pelas vozes instaladas, uma a cada toque: padrão do sistema, Google, Eloquence... */
+    private fun alternarVoz() {
+        val opcoes = listOf<String?>(null) + voz.motores().map { it.name }
+        val proxima = opcoes[(opcoes.indexOf(voz.pacoteDoMotor) + 1) % opcoes.size]
+        voz.trocarMotor(proxima)
+        getSharedPreferences("cacheta", MODE_PRIVATE).edit().apply {
+            if (proxima == null) remove("motor") else putString("motor", proxima)
+        }.apply()
+        // O motor novo demora um instante para abrir; a fala entra na fila e sai quando ele estiver pronto.
+        definir(btnVoz, rotuloDaVoz())
+        voz.falar("Voz do jogo: " + voz.rotuloDoMotor(proxima) + ". É assim que o jogo vai narrar.")
     }
 
     private fun rotuloDosSons(): String = "Sons do jogo: " + if (sons.ligados) "ligados" else "desligados"

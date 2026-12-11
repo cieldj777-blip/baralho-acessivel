@@ -17,8 +17,13 @@ import java.util.Locale
  */
 class Voz(
     private val contexto: Context,
-    private val diag: Diagnostico
+    private val diag: Diagnostico,
+    pacoteDoMotor: String? = null
 ) : TextToSpeech.OnInitListener {
+
+    /** Motor de voz escolhido (pacote). Nulo = o padrão do sistema. */
+    var pacoteDoMotor: String? = pacoteDoMotor
+        private set
 
     private val handler = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
@@ -29,11 +34,39 @@ class Voz(
     private val pendentes = ArrayList<Pair<String, () -> Unit>>()
 
     init {
-        tts = TextToSpeech(contexto, this)
+        tts = criarMotor(pacoteDoMotor)
+    }
+
+    private fun criarMotor(pacote: String?): TextToSpeech =
+        if (pacote == null) TextToSpeech(contexto, this) else TextToSpeech(contexto, this, pacote)
+
+    /** Motores de voz instalados no aparelho (Google, Eloquence, etc.). */
+    fun motores(): List<TextToSpeech.EngineInfo> = tts?.engines ?: emptyList()
+
+    fun rotuloDoMotor(pacote: String?): String =
+        if (pacote == null) "padrão do sistema"
+        else motores().firstOrNull { it.name == pacote }?.label ?: pacote
+
+    /** Passa a narrar com outro motor de voz. As falas que já estavam na fila continuam esperando. */
+    fun trocarMotor(pacote: String?) {
+        pacoteDoMotor = pacote
+        pronta = false
+        falhou = false
+        tts?.stop()
+        tts?.shutdown()
+        tts = criarMotor(pacote)
     }
 
     override fun onInit(status: Int) {
         val motor = tts
+        if (status != TextToSpeech.SUCCESS && pacoteDoMotor != null) {
+            // O motor escolhido não abriu: volta para o padrão do sistema, para não ficar sem voz.
+            diag.registrar("motor de voz $pacoteDoMotor falhou; voltando ao padrão")
+            pacoteDoMotor = null
+            tts?.shutdown()
+            tts = criarMotor(null)
+            return
+        }
         if (status != TextToSpeech.SUCCESS || motor == null) {
             falhou = true
             liberarPendentes()

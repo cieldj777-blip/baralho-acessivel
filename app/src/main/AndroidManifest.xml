@@ -20,6 +20,9 @@
     <!-- Permite ao relatório de diagnóstico descobrir a versão do TalkBack instalada. -->
     <queries>
         <package android:name="com.google.android.marvin.talkback" />
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <application
