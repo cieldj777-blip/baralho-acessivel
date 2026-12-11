@@ -25,7 +25,7 @@ class SalaBluetooth(
     meuNome: String,
     private val ouvinte: Ouvinte,
     private val registro: (String) -> Unit = {}
-) {
+) : SalaDeJogo {
 
     interface Ouvinte {
         /** A lista de jogadores da sala mudou. O primeiro nome é o do anfitrião. */
@@ -50,6 +50,9 @@ class SalaBluetooth(
 
         /** Amigo: a conexão com a sala caiu depois de conectar. */
         fun aoPerderASala(texto: String)
+
+        /** Anfitrião online: a sala foi criada e este é o código para os amigos entrarem. */
+        fun aoCriarSalaOnline(codigo: String) {}
     }
 
     private class Amigo(val socket: BluetoothSocket, val saida: OutputStream) {
@@ -65,16 +68,16 @@ class SalaBluetooth(
     @Volatile
     private var entradaFechada = false
 
-    fun fecharEntrada() {
+    override fun fecharEntrada() {
         entradaFechada = true
     }
 
-    fun abrirEntrada() {
+    override fun abrirEntrada() {
         entradaFechada = false
     }
 
     /** Nomes na sala, o do anfitrião primeiro; é a ordem dos jogadores na partida. */
-    fun jogadores(): List<String> = nomesDosJogadores()
+    override fun jogadores(): List<String> = nomesDosJogadores()
 
     private val amigos = ArrayList<Amigo>() // só no anfitrião
     private var servidor: BluetoothServerSocket? = null
@@ -87,7 +90,7 @@ class SalaBluetooth(
     @Volatile
     private var entrou = false
 
-    var souAnfitriao = false
+    override var souAnfitriao = false
         private set
 
     // ---------- anfitrião ----------
@@ -190,13 +193,13 @@ class SalaBluetooth(
     }
 
     /** Anfitrião: manda uma linha só para o amigo com esse nome. */
-    fun enviarPara(nome: String, linha: String) {
+    override fun enviarPara(nome: String, linha: String) {
         val amigo = copiaDosAmigos().firstOrNull { it.nome == nome } ?: return
         enviar(amigo.saida, linha)
     }
 
     /** Amigo: pede uma jogada ao anfitrião. */
-    fun enviarAcao(tipo: String, argumentos: String) {
+    override fun enviarAcao(tipo: String, argumentos: String) {
         enviar(saidaDoAnfitriao, Protocolo.acao(tipo, argumentos))
     }
 
@@ -300,7 +303,7 @@ class SalaBluetooth(
     // ---------- comum ----------
 
     /** Mensagem de teste para os outros da sala. */
-    fun enviarMensagem(texto: String) {
+    override fun enviarMensagem(texto: String) {
         if (souAnfitriao) {
             val linha = Protocolo.mensagem(meuNome, texto)
             for (amigo in copiaDosAmigos()) {
@@ -311,7 +314,7 @@ class SalaBluetooth(
         }
     }
 
-    fun encerrar() {
+    override fun encerrar() {
         encerrado = true
         try {
             servidor?.close()

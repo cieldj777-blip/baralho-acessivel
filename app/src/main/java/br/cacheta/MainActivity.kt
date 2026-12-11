@@ -46,7 +46,10 @@ import br.cacheta.regras.Partida
 import br.cacheta.regras.Regras
 import br.cacheta.regras.VisaoDoJogo
 import br.cacheta.rede.Protocolo
+import br.cacheta.rede.Online
 import br.cacheta.rede.SalaBluetooth
+import br.cacheta.rede.SalaDeJogo
+import br.cacheta.rede.SalaOnline
 import kotlin.random.Random
 
 /**
@@ -114,6 +117,8 @@ class MainActivity : Activity() {
     private lateinit var tvBtStatus: TextView
     private lateinit var btnCriar: Button
     private lateinit var btnBuscar: Button
+    private lateinit var etCodigo: EditText
+    private lateinit var btnEntrarOnline: Button
     private lateinit var areaBusca: LinearLayout
     private lateinit var listaDeAparelhos: LinearLayout
     private lateinit var tvSala: TextView
@@ -124,7 +129,9 @@ class MainActivity : Activity() {
     private lateinit var btnComecar: Button
     private lateinit var btnDiagBt: Button
     private lateinit var btnCompartilharBt: Button
-    private var sala: SalaBluetooth? = null
+    private var sala: SalaDeJogo? = null
+    private var online = false
+    private var codigoDaSala = ""
     private var conectando = false
     private var contadorDeTeste = 0
     private var acaoPendente: (() -> Unit)? = null
@@ -240,6 +247,7 @@ class MainActivity : Activity() {
         val btnPife = botaoAcao("Jogar pife, sem coringa") { iniciarJogo(false) }
 
         val btnBluetooth = botaoAcao("Jogar pelo Bluetooth, com amigos") { abrirBluetooth() }
+        val btnOnline = botaoAcao("Jogar online, com um código") { abrirOnline() }
         btnLeque = botaoAcao(rotuloDoLeque()) { alternarLeque() }
         btnSons = botaoAcao(rotuloDosSons()) { alternarSons() }
         btnVoz = botaoAcao(rotuloDaVoz()) { alternarVoz() }
@@ -252,6 +260,7 @@ class MainActivity : Activity() {
             addView(btnCacheta)
             addView(btnPife)
             addView(btnBluetooth)
+            addView(btnOnline)
             addView(btnLeque)
             addView(btnSons)
             addView(btnVoz)
@@ -443,7 +452,19 @@ class MainActivity : Activity() {
         }
 
         tvBtStatus = texto()
-        btnCriar = botaoAcao("Criar partida") { criarSala() }
+        btnCriar = botaoAcao("Criar partida") { if (online) criarSalaOnline() else criarSala() }
+        etCodigo = EditText(this).apply {
+            hint = "Código da sala"
+            setHintTextColor(Color.parseColor("#BDBDBD"))
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            maxLines = 1
+            filters = arrayOf(InputFilter.LengthFilter(5))
+            minimumHeight = dp(56)
+        }
+        btnEntrarOnline = botaoAcao("Entrar na sala") { entrarOnline() }
         btnBuscar = botaoAcao("Buscar amigo") { buscarAmigo() }
 
         val tvTituloLista = texto(20f, negrito = true, titulo = true).apply { text = "Aparelhos encontrados" }
@@ -476,6 +497,8 @@ class MainActivity : Activity() {
             addView(tvBtStatus)
             addView(btnCriar)
             addView(btnBuscar)
+            addView(etCodigo, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(btnEntrarOnline)
             addView(areaBusca)
             addView(tvSala)
             addView(tvMensagem)
@@ -488,7 +511,19 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun abrirOnline() {
+        online = true
+        tvTituloBt.text = "Jogar online"
+        abrirTelaDaSala()
+    }
+
     private fun abrirBluetooth() {
+        online = false
+        tvTituloBt.text = "Jogar pelo Bluetooth"
+        abrirTelaDaSala()
+    }
+
+    private fun abrirTelaDaSala() {
         pararBluetooth()
         visivel(menu, false)
         visivel(telaDeJogo, false)
@@ -500,7 +535,9 @@ class MainActivity : Activity() {
     private fun estadoInicialBt() {
         visivel(etNome, true)
         visivel(btnCriar, true)
-        visivel(btnBuscar, true)
+        visivel(btnBuscar, !online)
+        visivel(etCodigo, online)
+        visivel(btnEntrarOnline, online)
         visivel(areaBusca, false)
         visivel(tvSala, false)
         visivel(tvMensagem, false)
@@ -508,9 +545,14 @@ class MainActivity : Activity() {
         visivel(btnSairBt, false)
         visivel(btnModo, false)
         visivel(btnComecar, false)
+        definir(btnCriar, if (online) "Criar sala" else "Criar partida")
         definir(
             tvBtStatus,
-            "Digite seu nome. Um dos celulares cria a partida e os outros procuram o amigo."
+            if (online) {
+                "Digite seu nome. Quem cria a sala recebe um código para passar aos amigos, e eles digitam o código para entrar."
+            } else {
+                "Digite seu nome. Um dos celulares cria a partida e os outros procuram o amigo."
+            }
         )
     }
 
@@ -518,6 +560,8 @@ class MainActivity : Activity() {
         visivel(etNome, false)
         visivel(btnCriar, false)
         visivel(btnBuscar, false)
+        visivel(etCodigo, false)
+        visivel(btnEntrarOnline, false)
         visivel(areaBusca, true)
         visivel(tvSala, false)
         visivel(tvMensagem, false)
@@ -531,6 +575,8 @@ class MainActivity : Activity() {
         visivel(etNome, false)
         visivel(btnCriar, false)
         visivel(btnBuscar, false)
+        visivel(etCodigo, false)
+        visivel(btnEntrarOnline, false)
         visivel(areaBusca, false)
         visivel(tvSala, true)
         visivel(tvMensagem, true)
@@ -671,6 +717,34 @@ class MainActivity : Activity() {
                 "Quando todos entrarem, escolha o jogo e toque em começar jogo."
         )
         focar(tvSala)
+    }
+
+    private fun criarSalaOnline() {
+        val nova = SalaOnline(Online.URL_DO_BANCO, nomeEscolhido(), ouvinteDaSala) { diag.registrar("online: $it") }
+        pararBluetooth()
+        sala = nova
+        codigoDaSala = ""
+        diag.registrar("ação: criar sala online")
+        dizer("Criando a sala. Aguarde.")
+        nova.criar()
+    }
+
+    private fun entrarOnline() {
+        if (conectando) return
+        val digitado = etCodigo.text.toString().trim()
+        if (digitado.isEmpty()) {
+            dizer("Digite o código da sala que seu amigo passou.")
+            focar(etCodigo)
+            return
+        }
+        pararBluetooth()
+        val nova = SalaOnline(Online.URL_DO_BANCO, nomeEscolhido(), ouvinteDaSala) { diag.registrar("online: $it") }
+        sala = nova
+        conectando = true
+        codigoDaSala = digitado.uppercase()
+        diag.registrar("ação: entrar na sala online")
+        dizer("Entrando na sala. Aguarde.")
+        nova.entrarPorCodigo(digitado)
     }
 
     private fun buscarAmigo() {
@@ -818,8 +892,20 @@ class MainActivity : Activity() {
 
     private val ouvinteDaSala = object : SalaBluetooth.Ouvinte {
         override fun aoMudarJogadores(nomes: List<String>) {
-            definir(tvSala, "Jogadores na sala (${nomes.size}): ${nomes.joinToString(", ")}")
+            val codigo = if (online && codigoDaSala.isNotEmpty()) "Código da sala: $codigoDaSala. " else ""
+            definir(tvSala, "${codigo}Jogadores na sala (${nomes.size}): ${nomes.joinToString(", ")}")
             verificarSaidas(nomes)
+        }
+
+        override fun aoCriarSalaOnline(codigo: String) {
+            codigoDaSala = codigo
+            estadoSala()
+            definir(tvMensagem, "Ainda não há mensagens.")
+            dizer(
+                "Sala criada. O código é ${codigo.toList().joinToString(", ")}. " +
+                    "Passe esse código para seus amigos. Quando todos entrarem, escolha o jogo e toque em começar jogo."
+            )
+            focar(tvSala)
         }
 
         override fun aoEntrarNaSala() {
