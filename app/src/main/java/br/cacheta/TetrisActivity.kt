@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import br.cacheta.regras.Lance
 import br.cacheta.regras.Tetris
+import br.cacheta.regras.ModoDeJogo
 import br.cacheta.regras.TipoDePeca
 import kotlin.math.max
 import kotlin.math.min
@@ -43,6 +44,11 @@ class TetrisActivity : Activity() {
     private lateinit var btnPausar: Button
     private lateinit var btnSom: Button
     private var pausadoPeloJogador = false
+    private var escolhendo = false
+    private val modos = ModoDeJogo.values()
+    private var indiceDoModo: Int
+        get() = prefs.getInt("tetris_modo", 0).coerceIn(0, modos.size - 1)
+        set(valor) = prefs.edit().putInt("tetris_modo", valor).apply()
 
     private var pausado = false
     private val prefs get() = getSharedPreferences("cacheta", MODE_PRIVATE)
@@ -52,7 +58,7 @@ class TetrisActivity : Activity() {
 
     private val passo = object : Runnable {
         override fun run() {
-            if (pausado || pausadoPeloJogador || jogo.fimDeJogo || velocidade == 0) return
+            if (escolhendo || pausado || pausadoPeloJogador || jogo.fimDeJogo || velocidade == 0) return
             depoisDeJogar(jogo.descer(), TipoDeJogada.QUEDA)
             if (!jogo.fimDeJogo) handler.postDelayed(this, intervalo())
         }
@@ -66,7 +72,7 @@ class TetrisActivity : Activity() {
         sons = SonsTetris(this)
         sons.ligados = prefs.getBoolean("sons", true)
         setContentView(montarTela())
-        novaPartida(primeira = true)
+        escolherModo()
     }
 
     override fun onPause() {
@@ -119,17 +125,17 @@ class TetrisActivity : Activity() {
         // "Soltar" em cima delas e o "Girar" sozinho do lado direito.
         val esquerdaDaTela = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         esquerdaDaTela.addView(
-            linha(botao("Soltar", 72) { jogar { jogo.soltar() to TipoDeJogada.SOLTAR } })
+            linha(botao("Soltar", 72) { if (escolhendo) comecar() else jogar { jogo.soltar() to TipoDeJogada.SOLTAR } })
         )
         esquerdaDaTela.addView(
             linha(
-                botao("Esquerda", 110) { jogar { jogo.esquerda() to TipoDeJogada.LADO } },
-                botao("Descer", 110) { jogar { jogo.descerComPonto() to TipoDeJogada.QUEDA } },
-                botao("Direita", 110) { jogar { jogo.direita() to TipoDeJogada.LADO } }
+                botao("Esquerda", 110) { if (escolhendo) trocarModo(-1) else jogar { jogo.esquerda() to TipoDeJogada.LADO } },
+                botao("Descer", 110) { if (escolhendo) trocarModo(1) else jogar { jogo.descerComPonto() to TipoDeJogada.QUEDA } },
+                botao("Direita", 110) { if (escolhendo) trocarModo(1) else jogar { jogo.direita() to TipoDeJogada.LADO } }
             )
         )
         val direitaDaTela = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        direitaDaTela.addView(linha(botao("Girar", 186) { jogar { jogo.girar() to TipoDeJogada.GIRO } }))
+        direitaDaTela.addView(linha(botao("Girar", 186) { if (escolhendo) comecar() else jogar { jogo.girar() to TipoDeJogada.GIRO } }))
         val areaDeJogo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         areaDeJogo.addView(esquerdaDaTela, LinearLayout.LayoutParams(0, WRAP, 3f))
         areaDeJogo.addView(direitaDaTela, LinearLayout.LayoutParams(0, WRAP, 2f))
@@ -140,7 +146,7 @@ class TetrisActivity : Activity() {
             linha(
                 botao("Ler tabuleiro", 40) { lerTabuleiro() },
                 botao("Dizer peça", 40) { dizerPeca() },
-                botao("Nova partida", 40) { novaPartida(primeira = false) },
+                botao("Nova partida", 40) { escolherModo() },
                 botao("Voltar", 40) { finish() }
             )
         )
@@ -179,15 +185,45 @@ class TetrisActivity : Activity() {
         handler.removeCallbacks(passo)
         pausadoPeloJogador = false
         if (::btnPausar.isInitialized) btnPausar.text = "Pausar"
-        jogo = Tetris()
+        jogo = Tetris(modo = modos[indiceDoModo])
         sons.tocar("nova")
         atualizar()
-        val abertura = "Tetris. Velocidade: ${nomeDaVelocidade()}. " + descricaoDaPeca()
+        val abertura = "Tetris, modo ${modos[indiceDoModo].nome}. Velocidade: ${nomeDaVelocidade()}. " + descricaoDaPeca()
         // a musiquinha toca primeiro; a voz e a queda esperam ela acabar
         handler.postDelayed({ voz.falar(abertura) }, 2300)
         handler.postDelayed({ guia() }, 3000)
         if (!primeira) tabuleiro.invalidate()
         handler.postDelayed({ agendarQueda() }, 2400)
+    }
+
+    /** Tela de escolha, como nos aparelhos "9999 em 1": Descer troca o número, Girar começa. */
+    private fun escolherModo() {
+        handler.removeCallbacksAndMessages(null)
+        escolhendo = true
+        pausadoPeloJogador = false
+        btnPausar.text = "Começar"
+        jogo = Tetris(modo = modos[indiceDoModo])
+        atualizar()
+        voz.falar(
+            "Escolha o modo. " + textoDoModo() +
+                " Descer ou Direita troca de modo, Esquerda volta. Girar ou Começar inicia o jogo."
+        )
+    }
+
+    private fun textoDoModo(): String =
+        "Modo ${indiceDoModo + 1} de ${modos.size}: ${modos[indiceDoModo].nome}, ${modos[indiceDoModo].explicacao}."
+
+    private fun trocarModo(delta: Int) {
+        indiceDoModo = (indiceDoModo + delta + modos.size) % modos.size
+        sons.tocar("clique", 1f, 0.8f + 0.2f * indiceDoModo)
+        jogo = Tetris(modo = modos[indiceDoModo])
+        atualizar()
+        voz.falar(textoDoModo())
+    }
+
+    private fun comecar() {
+        escolhendo = false
+        novaPartida(primeira = false)
     }
 
     private fun rotuloDoSom(): String = if (sons.ligados) "Som: ligado" else "Som: desligado"
@@ -201,6 +237,10 @@ class TetrisActivity : Activity() {
     }
 
     private fun alternarPausa() {
+        if (escolhendo) {
+            comecar()
+            return
+        }
         pausadoPeloJogador = !pausadoPeloJogador
         btnPausar.text = if (pausadoPeloJogador) "Continuar" else "Pausar"
         voz.falar(if (pausadoPeloJogador) "Jogo pausado." else "Continuando.")
@@ -225,6 +265,13 @@ class TetrisActivity : Activity() {
         atualizar()
         if (lance.travou) {
             sons.tocar("travar")
+            if (lance.explodiu) {
+                sons.tocar("bomba")
+                voz.falar(
+                    if (lance.blocosDestruidos > 0) "Bomba! ${lance.blocosDestruidos} blocos destruídos. Tela limpa."
+                    else "Bomba! Mas não havia nada para destruir."
+                )
+            }
             if (lance.linhasFeitas >= 4) {
                 handler.postDelayed({ sons.tocar("quatro") }, 120)
             } else if (lance.linhasFeitas > 0) {
@@ -243,6 +290,7 @@ class TetrisActivity : Activity() {
                 handler.postDelayed({ sons.tocar("nascer", 0.7f) }, 300)
                 handler.postDelayed({ guia() }, 450)
                 if (velocidade <= 1) voz.falar(descricaoDaPeca())
+                else if (jogo.tipoAtual == TipoDePeca.BOMBA) voz.falar("Bomba!")
             }
             return
         }
@@ -301,8 +349,12 @@ class TetrisActivity : Activity() {
     }
 
     private fun atualizar() {
-        val texto = "Tetris. Pontos: ${jogo.pontos}. Linhas: ${jogo.linhas}. Nível: ${jogo.nivel}." +
-            if (jogo.fimDeJogo) " Fim de jogo." else ""
+        val texto = if (escolhendo) {
+            "Tetris. Escolha o modo. ${textoDoModo()}"
+        } else {
+            "Tetris, ${jogo.modo.nome}. Pontos: ${jogo.pontos}. Linhas: ${jogo.linhas}. Nível: ${jogo.nivel}." +
+                if (jogo.fimDeJogo) " Fim de jogo." else ""
+        }
         if (tvStatus.text.toString() != texto) tvStatus.text = texto
         tabuleiro.mostrar(jogo)
     }
@@ -320,7 +372,7 @@ class TetrisActivity : Activity() {
 
     private fun agendarQueda() {
         handler.removeCallbacks(passo)
-        if (!pausado && !pausadoPeloJogador && velocidade != 0 && !jogo.fimDeJogo) handler.postDelayed(passo, intervalo())
+        if (!escolhendo && !pausado && !pausadoPeloJogador && velocidade != 0 && !jogo.fimDeJogo) handler.postDelayed(passo, intervalo())
     }
 
     private fun nomeDaVelocidade(): String =
@@ -383,12 +435,28 @@ class TetrisActivity : Activity() {
                 }
             }
             if (!jogo.fimDeJogo) {
-                for ((l, c) in jogo.celulasDaPeca()) quadrado(canvas, esquerda, topo, celula, l, c)
+                val bomba = jogo.tipoAtual == TipoDePeca.BOMBA
+                for ((l, c) in jogo.celulasDaPeca()) {
+                    if (bomba) bombaNaTela(canvas, esquerda, topo, celula, l, c)
+                    else quadrado(canvas, esquerda, topo, celula, l, c)
+                }
             }
 
             // próxima peça, ao lado
             val xProxima = esquerda + larguraDoTabuleiro + celula
             for ((l, c) in jogo.proxima.celulas(0)) quadrado(canvas, xProxima, topo + celula, celula, l, c)
+        }
+
+        /** A bomba é um bloco só com um X, para quem enxerga distinguir. */
+        private fun bombaNaTela(canvas: Canvas, x0: Float, y0: Float, celula: Float, l: Int, c: Int) {
+            val x = x0 + c * celula
+            val y = y0 + l * celula
+            tinta.style = Paint.Style.STROKE
+            tinta.strokeWidth = max(2f, celula / 6f)
+            tinta.color = COR_BLOCO
+            canvas.drawRect(x + 2, y + 2, x + celula - 2, y + celula - 2, tinta)
+            canvas.drawLine(x + 2, y + 2, x + celula - 2, y + celula - 2, tinta)
+            canvas.drawLine(x + celula - 2, y + 2, x + 2, y + celula - 2, tinta)
         }
 
         private fun quadrado(canvas: Canvas, x0: Float, y0: Float, celula: Float, l: Int, c: Int) {

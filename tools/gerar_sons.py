@@ -85,6 +85,7 @@ def melodia(notas, forca=1.0):
 # Canção folclórica russa, de domínio público, em versão curta para o começo.
 salvar("tetris_nova", melodia([(659, .2), (494, .1), (523, .1), (587, .2), (523, .1), (494, .1),
                                (440, .2), (440, .1), (523, .1), (659, .2), (587, .1), (523, .1), (494, .3)]))
+salvar("tetris_bomba", junta([(0.0, estalo(0.7, 1.0, 55) * 1.4), (0.05, deslize(0.6, 1.5) * 0.8), (0.0, 0.5 * nota(70, 0.6))], 0.8))
 salvar("tetris_nascer", nota(1000, 0.03, 0.4))
 print("sons do tetris ok")
 salvar("tetris_fim", melodia([(659, .18), (587, .18), (523, .18), (494, .18), (440, .18), (392, .18),

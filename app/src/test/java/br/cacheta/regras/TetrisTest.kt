@@ -10,7 +10,7 @@ class TetrisTest {
 
     @Test
     fun todasAsPecasTemQuatroCelulasEGiramSemSair() {
-        for (tipo in TipoDePeca.values()) {
+        for (tipo in TipoDePeca.comuns) {
             for (g in 0..3) {
                 val cel = tipo.celulas(g)
                 assertEquals(4, cel.size)
@@ -137,6 +137,51 @@ class TetrisTest {
             // barra, S e Z têm duas posições; as outras (menos o quadrado) têm quatro
             val esperado = if (jogo.tipoAtual in listOf(TipoDePeca.I, TipoDePeca.S, TipoDePeca.Z)) 2 else 4
             assertEquals(esperado, vistas.size)
+        }
+    }
+
+    @Test
+    fun modoQuadradosSoTemQuadrados() {
+        val jogo = Tetris(Random(1), ModoDeJogo.QUADRADOS)
+        repeat(10) {
+            assertEquals(TipoDePeca.O, jogo.tipoAtual)
+            assertEquals(TipoDePeca.O, jogo.proxima)
+            if (jogo.fimDeJogo) return
+            jogo.soltar()
+        }
+    }
+
+    @Test
+    fun bombaApareceELimpaATela() {
+        for (semente in 1..5) {
+            val jogo = Tetris(Random(semente), ModoDeJogo.BOMBA)
+            var bombas = 0
+            var passos = 0
+            while (!jogo.fimDeJogo && passos < 400) {
+                passos++
+                if (jogo.tipoAtual == TipoDePeca.BOMBA) {
+                    bombas++
+                    assertFalse(jogo.girar().moveu)
+                    val r = jogo.soltar()
+                    assertTrue(r.explodiu)
+                    assertEquals(0, jogo.alturas().sum())
+                } else {
+                    // espalha as peças para a partida durar
+                    if (passos % 2 == 0) repeat(passos % 5) { jogo.esquerda() } else repeat(passos % 5) { jogo.direita() }
+                    jogo.soltar()
+                }
+            }
+            assertTrue(bombas >= 1)
+        }
+    }
+
+    @Test
+    fun modoClassicoNuncaTemBomba() {
+        val jogo = Tetris(Random(9))
+        repeat(60) {
+            if (jogo.fimDeJogo) return
+            assertTrue(jogo.tipoAtual != TipoDePeca.BOMBA)
+            jogo.soltar()
         }
     }
 }

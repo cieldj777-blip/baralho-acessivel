@@ -10,7 +10,9 @@ enum class TipoDePeca(val nomeFalado: String, val tamanho: Int, val base: List<P
     S("S", 3, listOf(0 to 1, 0 to 2, 1 to 0, 1 to 1)),
     Z("Z", 3, listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2)),
     J("J", 3, listOf(0 to 0, 1 to 0, 1 to 1, 1 to 2)),
-    L("L", 3, listOf(0 to 2, 1 to 0, 1 to 1, 1 to 2));
+    L("L", 3, listOf(0 to 2, 1 to 0, 1 to 1, 1 to 2)),
+    /** Só existe no modo com bomba: uma célula só, que destrói tudo ao pousar. */
+    BOMBA("bomba", 1, listOf(0 to 0));
 
     /** Células (linha, coluna) da peça girada [giros] vezes no sentido horário, dentro da caixa dela. */
     fun celulas(giros: Int): List<Pair<Int, Int>> {
@@ -18,6 +20,18 @@ enum class TipoDePeca(val nomeFalado: String, val tamanho: Int, val base: List<P
         repeat(((giros % 4) + 4) % 4) { atual = atual.map { (l, c) -> c to (tamanho - 1 - l) } }
         return atual
     }
+
+    companion object {
+        /** As sete peças de verdade, sem a bomba. */
+        val comuns: List<TipoDePeca> get() = values().filter { it != BOMBA }
+    }
+}
+
+/** Jeitos de jogar, como os vários jogos dentro dos aparelhinhos "9999 em 1". */
+enum class ModoDeJogo(val nome: String, val explicacao: String) {
+    CLASSICO("Clássico", "as sete peças de sempre"),
+    BOMBA("Com bomba", "de vez em quando vem uma bomba; quando ela pousa, destrói todos os blocos e a tela fica limpa"),
+    QUADRADOS("Só quadrados", "só vêm peças quadradas, é só ir encaixando")
 }
 
 /** O que aconteceu depois de uma jogada. */
@@ -26,14 +40,16 @@ class Lance(
     val travou: Boolean = false,
     val linhasFeitas: Int = 0,
     val nivelSubiu: Boolean = false,
-    val fim: Boolean = false
+    val fim: Boolean = false,
+    val explodiu: Boolean = false,
+    val blocosDestruidos: Int = 0
 )
 
 /**
  * Tetris clássico: tabuleiro de 10 colunas por 20 linhas, sorteio em "sacos" de sete peças.
  * Nada aqui depende do Android, então dá para testar à vontade.
  */
-class Tetris(private val random: Random = Random.Default) {
+class Tetris(private val random: Random = Random.Default, val modo: ModoDeJogo = ModoDeJogo.CLASSICO) {
 
     private val grade = Array(LINHAS) { IntArray(COLUNAS) } // 0 = vazio, senão tipo.ordinal + 1
 
@@ -59,6 +75,7 @@ class Tetris(private val random: Random = Random.Default) {
         get() = 1 + linhas / 10
 
     private val saco = ArrayList<TipoDePeca>()
+    private var desdeBomba = 0
 
     init {
         proxima = sortear()
@@ -103,7 +120,7 @@ class Tetris(private val random: Random = Random.Default) {
 
     /** Gira no sentido horário, empurrando um pouco para os lados (ou para baixo) se a peça estiver encostada. */
     fun girar(): Lance {
-        if (fimDeJogo || tipoAtual == TipoDePeca.O) return Lance(false)
+        if (fimDeJogo || tipoAtual == TipoDePeca.O || tipoAtual == TipoDePeca.BOMBA) return Lance(false)
         val novo = (giros + 1) % 4
         for (abaixo in intArrayOf(0, 1)) {
             for (empurrao in intArrayOf(0, -1, 1, -2, 2)) {
@@ -145,6 +162,13 @@ class Tetris(private val random: Random = Random.Default) {
     }
 
     private fun travar(): Lance {
+        if (tipoAtual == TipoDePeca.BOMBA) {
+            val blocos = grade.sumOf { linhaDaGrade -> linhaDaGrade.count { it != 0 } }
+            for (l in 0 until LINHAS) grade[l] = IntArray(COLUNAS)
+            pontos += blocos * 10 * nivel
+            nascer()
+            return Lance(moveu = true, travou = true, fim = fimDeJogo, explodiu = true, blocosDestruidos = blocos)
+        }
         for ((l, c) in celulasDaPeca()) grade[l][c] = tipoAtual.ordinal + 1
         val feitas = limparLinhas()
         val nivelAntes = nivel
@@ -184,6 +208,7 @@ class Tetris(private val random: Random = Random.Default) {
         val emPe = g % 2 == 1
         return when (tipoAtual) {
             TipoDePeca.O -> "quadrado"
+            TipoDePeca.BOMBA -> "bomba"
             TipoDePeca.I -> if (emPe) "em pé, quatro na vertical" else "deitada, quatro na horizontal"
             TipoDePeca.S, TipoDePeca.Z -> if (emPe) "em pé" else "deitada"
             TipoDePeca.T -> when (g) {
@@ -255,8 +280,16 @@ class Tetris(private val random: Random = Random.Default) {
     }
 
     private fun sortear(): TipoDePeca {
+        if (modo == ModoDeJogo.QUADRADOS) return TipoDePeca.O
+        if (modo == ModoDeJogo.BOMBA) {
+            desdeBomba++
+            if (desdeBomba >= 14 || (desdeBomba >= 8 && random.nextInt(4) == 0)) {
+                desdeBomba = 0
+                return TipoDePeca.BOMBA
+            }
+        }
         if (saco.isEmpty()) {
-            saco.addAll(TipoDePeca.values())
+            saco.addAll(TipoDePeca.comuns)
             saco.shuffle(random)
         }
         return saco.removeAt(saco.size - 1)
