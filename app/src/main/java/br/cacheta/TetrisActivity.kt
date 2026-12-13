@@ -40,6 +40,8 @@ class TetrisActivity : Activity() {
     private lateinit var tvStatus: TextView
     private lateinit var tabuleiro: TabuleiroView
     private lateinit var btnVelocidade: Button
+    private lateinit var btnPausar: Button
+    private var pausadoPeloJogador = false
 
     private var pausado = false
     private val prefs get() = getSharedPreferences("cacheta", MODE_PRIVATE)
@@ -49,7 +51,7 @@ class TetrisActivity : Activity() {
 
     private val passo = object : Runnable {
         override fun run() {
-            if (pausado || jogo.fimDeJogo || velocidade == 0) return
+            if (pausado || pausadoPeloJogador || jogo.fimDeJogo || velocidade == 0) return
             depoisDeJogar(jogo.descer(), TipoDeJogada.QUEDA)
             if (!jogo.fimDeJogo) handler.postDelayed(this, intervalo())
         }
@@ -101,35 +103,46 @@ class TetrisActivity : Activity() {
         }
         raiz.addView(tvStatus, LinearLayout.LayoutParams(MATCH, WRAP))
 
+        // Parte de cima: pausar, nova partida e voltar (longe da área de jogo, para não tocar sem querer).
+        btnPausar = botao("Pausar", 44) { alternarPausa() }
+        raiz.addView(
+            linha(
+                btnPausar,
+                botao("Nova partida", 44) { novaPartida(primeira = false) },
+                botao("Voltar", 44) { finish() }
+            )
+        )
+
         tabuleiro = TabuleiroView(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         raiz.addView(tabuleiro, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        // Os botões ficam sempre nos mesmos lugares, para a mão aprender onde eles estão.
-        raiz.addView(
+        // Área de jogo, sempre nos mesmos lugares: três setas embaixo à esquerda,
+        // "Soltar" em cima delas e o "Girar" sozinho do lado direito.
+        val esquerdaDaTela = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        esquerdaDaTela.addView(
+            linha(botao("Soltar", 72) { jogar { jogo.soltar() to TipoDeJogada.SOLTAR } })
+        )
+        esquerdaDaTela.addView(
             linha(
-                botao("Girar", 96) { jogar { jogo.girar() to TipoDeJogada.GIRO } },
-                botao("Soltar", 96) { jogar { jogo.soltar() to TipoDeJogada.SOLTAR } }
+                botao("Esquerda", 110) { jogar { jogo.esquerda() to TipoDeJogada.LADO } },
+                botao("Descer", 110) { jogar { jogo.descerComPonto() to TipoDeJogada.QUEDA } },
+                botao("Direita", 110) { jogar { jogo.direita() to TipoDeJogada.LADO } }
             )
         )
-        raiz.addView(
-            linha(
-                botao("Esquerda", 96) { jogar { jogo.esquerda() to TipoDeJogada.LADO } },
-                botao("Direita", 96) { jogar { jogo.direita() to TipoDeJogada.LADO } }
-            )
-        )
-        raiz.addView(
-            linha(
-                botao("Descer uma", 64) { jogar { jogo.descerComPonto() to TipoDeJogada.QUEDA } },
-                botao("Dizer peça", 64) { dizerPeca() },
-                botao("Ler tabuleiro", 64) { lerTabuleiro() }
-            )
-        )
+        val direitaDaTela = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        direitaDaTela.addView(linha(botao("Girar", 186) { jogar { jogo.girar() to TipoDeJogada.GIRO } }))
+        val areaDeJogo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        areaDeJogo.addView(esquerdaDaTela, LinearLayout.LayoutParams(0, WRAP, 3f))
+        areaDeJogo.addView(direitaDaTela, LinearLayout.LayoutParams(0, WRAP, 2f))
+        raiz.addView(areaDeJogo, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        // Três botões pequenos no pé da tela.
         btnVelocidade = botao(rotuloDaVelocidade(), 56) { alternarVelocidade() }
         raiz.addView(
             linha(
                 btnVelocidade,
-                botao("Nova partida", 56) { novaPartida(primeira = false) },
-                botao("Voltar", 56) { finish() }
+                botao("Ler tabuleiro", 56) { lerTabuleiro() },
+                botao("Dizer peça", 56) { dizerPeca() }
             )
         )
         return raiz
@@ -146,7 +159,7 @@ class TetrisActivity : Activity() {
             text = rotulo
             isAllCaps = false
             stateListAnimator = null
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (alturaDp >= 90) 24f else 15f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (alturaDp >= 100) 20f else if (alturaDp >= 70) 22f else 14f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             minimumHeight = 0
@@ -165,6 +178,8 @@ class TetrisActivity : Activity() {
 
     private fun novaPartida(primeira: Boolean) {
         handler.removeCallbacks(passo)
+        pausadoPeloJogador = false
+        if (::btnPausar.isInitialized) btnPausar.text = "Pausar"
         jogo = Tetris()
         sons.tocar("nova")
         atualizar()
@@ -175,7 +190,18 @@ class TetrisActivity : Activity() {
         agendarQueda()
     }
 
+    private fun alternarPausa() {
+        pausadoPeloJogador = !pausadoPeloJogador
+        btnPausar.text = if (pausadoPeloJogador) "Continuar" else "Pausar"
+        voz.falar(if (pausadoPeloJogador) "Jogo pausado." else "Continuando.")
+        agendarQueda()
+    }
+
     private fun jogar(acao: () -> Pair<Lance, TipoDeJogada>) {
+        if (pausadoPeloJogador) {
+            voz.falar("O jogo está pausado. Toque em continuar.")
+            return
+        }
         if (jogo.fimDeJogo) {
             voz.falar("O jogo acabou. Toque em nova partida para jogar de novo.")
             return
@@ -276,7 +302,7 @@ class TetrisActivity : Activity() {
 
     private fun agendarQueda() {
         handler.removeCallbacks(passo)
-        if (!pausado && velocidade != 0 && !jogo.fimDeJogo) handler.postDelayed(passo, intervalo())
+        if (!pausado && !pausadoPeloJogador && velocidade != 0 && !jogo.fimDeJogo) handler.postDelayed(passo, intervalo())
     }
 
     private fun nomeDaVelocidade(): String =
