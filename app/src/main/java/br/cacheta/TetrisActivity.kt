@@ -296,12 +296,27 @@ class TetrisActivity : Activity() {
         }
         if (!lance.moveu) {
             sons.tocar("bloqueado")
+            if (tipo == TipoDeJogada.LADO) {
+                val cs = jogo.celulasDaPeca().map { it.second }
+                voz.falarJa(
+                    if (cs.min() == 0) "parede esquerda"
+                    else if (cs.max() == Tetris.COLUNAS - 1) "parede direita"
+                    else "bloqueado"
+                )
+            }
             return
         }
         when (tipo) {
             TipoDeJogada.LADO -> {
                 sons.naColuna("clique", jogo.colunaDoCentro())
                 handler.postDelayed({ guia() }, 60)
+                // a coluna, para dar para contar os passos; avisa quando não dá mais para ir adiante
+                val aviso = when {
+                    !jogo.podeMover(-1) && jogo.celulasDaPeca().minOf { it.second } == 0 -> ", parede esquerda"
+                    !jogo.podeMover(1) && jogo.celulasDaPeca().maxOf { it.second } == Tetris.COLUNAS - 1 -> ", parede direita"
+                    else -> ""
+                }
+                voz.falarJa("${jogo.colunaDoCentro() + 1}$aviso")
             }
             TipoDeJogada.GIRO -> {
                 sons.naColuna("girar", jogo.colunaDoCentro())

@@ -108,6 +108,9 @@ class Tetris(private val random: Random = Random.Default, val modo: ModoDeJogo =
 
     // ---------- jogadas ----------
 
+    /** Se um passo para o lado ainda cabe (-1 esquerda, 1 direita). */
+    fun podeMover(d: Int): Boolean = !fimDeJogo && !colide(tipoAtual, giros, linha, coluna + d)
+
     fun esquerda(): Lance = deslocar(-1)
 
     fun direita(): Lance = deslocar(1)

@@ -123,6 +123,13 @@ class Voz(
         dizer(texto, depois)
     }
 
+    /** Fala logo, cortando o que estiver sendo dito: para avisos rápidos, como a coluna de uma peça. */
+    fun falarJa(texto: String) {
+        if (!leitorDeTelaLigado() || !pronta) return
+        diag.registrar("fala já: $texto")
+        tts?.speak(texto, TextToSpeech.QUEUE_FLUSH, null, "ja${contador++}")
+    }
+
     fun encerrar() {
         handler.removeCallbacksAndMessages(null)
         aoTerminar.clear()
