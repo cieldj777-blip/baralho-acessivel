@@ -7,17 +7,16 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.graphics.PixelFormat
-import android.graphics.ColorFilter
-import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import br.cacheta.regras.Lance
@@ -25,7 +24,6 @@ import br.cacheta.regras.Tetris
 import br.cacheta.regras.ModoDeJogo
 import br.cacheta.regras.TipoDePeca
 import kotlin.math.max
-import kotlin.random.Random
 import kotlin.math.min
 
 /**
@@ -47,7 +45,10 @@ class TetrisActivity : Activity() {
     private lateinit var btnPausar: Button
     private var pausadoPeloJogador = false
     private lateinit var raiz: LinearLayout
-    private val todosOsBotoes = ArrayList<Button>()
+    private lateinit var carcaca: CarcacaDrawable
+    private lateinit var fileiraDaDivisao: View
+    private val botoesRedondos = ArrayList<Pair<Button, Int>>()
+    private val rotulosDecorativos = ArrayList<TextView>()
     private var indiceDaCor: Int
         get() = prefs.getInt("tetris_cor", 0).coerceIn(0, TEMAS.size - 1)
         set(valor) = prefs.edit().putInt("tetris_cor", valor).apply()
@@ -106,92 +107,145 @@ class TetrisActivity : Activity() {
     // ---------- tela ----------
 
     private fun montarTela(): View {
+        carcaca = CarcacaDrawable(TEMAS[indiceDaCor].carcaca, TEMAS[indiceDaCor].transparente)
         raiz = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(COR_FUNDO)
-            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = carcaca
+            setPadding(dp(22), dp(18), dp(22), dp(18))
         }
         tvStatus = TextView(this).apply {
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             setTextColor(COR_TITULO)
             typeface = Typeface.DEFAULT_BOLD
             isAccessibilityHeading = true
         }
         raiz.addView(tvStatus, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        btnPausar = botao("Pausar", 40) { alternarPausa() }
+        // Faixa prateada de enfeite em cima da telinha (o leitor de tela ignora).
+        val faixa = TextView(this).apply {
+            text = "SUPER GAME 9999 in 1"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            typeface = Typeface.create(Typeface.DEFAULT_BOLD, Typeface.ITALIC)
+            setTextColor(Color.parseColor("#2B2F33"))
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.parseColor("#E3E6E8"), Color.parseColor("#A4A9AE"))
+            ).apply { cornerRadius = dp(6).toFloat() }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        raiz.addView(faixa, LinearLayout.LayoutParams(MATCH, dp(26)).apply { setMargins(dp(10), dp(6), dp(10), dp(6)) })
 
         tabuleiro = TabuleiroView(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         raiz.addView(tabuleiro, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
-        // Logo abaixo da telinha, como no minigame: três botões pequenos lado a lado
+        // Logo abaixo da telinha: três botões pequenos, redondos, no meio.
         // (começar ou pausar, ler o tabuleiro, dica). Velocidade, modo e cor se escolhem
         // antes de começar, com as setas, como nos aparelhos.
-        raiz.addView(linha(btnPausar, botao("Ler tabuleiro", 44) { lerTabuleiro() }, botao("Dica", 44) { dizerDica() }))
+        btnPausar = botaoRedondo("Pausar", 54, BotaoRedondoDrawable.FORMA_NENHUMA) { alternarPausa() }
+        val fileiraPequena = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        for ((botaoPequeno, rotulo) in listOf(
+            btnPausar to "S/P",
+            botaoRedondo("Ler tabuleiro", 54, BotaoRedondoDrawable.FORMA_NENHUMA) { lerTabuleiro() } to "LER",
+            botaoRedondo("Dica", 54, BotaoRedondoDrawable.FORMA_NENHUMA) { dizerDica() } to "DICA"
+        )) {
+            val coluna = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+            }
+            coluna.addView(botaoPequeno)
+            coluna.addView(rotuloDecorativo(rotulo))
+            fileiraPequena.addView(coluna, LinearLayout.LayoutParams(WRAP, WRAP).apply { setMargins(dp(16), dp(6), dp(16), 0) })
+        }
+        raiz.addView(fileiraPequena, LinearLayout.LayoutParams(MATCH, WRAP))
+        fileiraDaDivisao = fileiraPequena
 
-        // Área de jogo, sempre nos mesmos lugares: três setas embaixo à esquerda,
-        // "Soltar" em cima delas e o "Girar" sozinho do lado direito.
-        val esquerdaDaTela = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        esquerdaDaTela.addView(
-            linha(botao("Descer", 72) { if (escolhendo) comecar() else jogar { jogo.descerComPonto() to TipoDeJogada.QUEDA } })
-        )
-        esquerdaDaTela.addView(
-            linha(
-                botao("Esquerda", 110) { if (escolhendo) trocarCor() else jogar { jogo.esquerda() to TipoDeJogada.LADO } },
-                botao("Soltar", 110) { if (escolhendo) trocarModo(1) else jogar { jogo.soltar() to TipoDeJogada.SOLTAR } },
-                botao("Direita", 110) { if (escolhendo) alternarVelocidade() else jogar { jogo.direita() to TipoDeJogada.LADO } }
-            )
-        )
-        val direitaDaTela = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        direitaDaTela.addView(linha(botao("Girar", 186) { if (escolhendo) comecar() else jogar { jogo.girar() to TipoDeJogada.GIRO } }))
-        val areaDeJogo = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        areaDeJogo.addView(esquerdaDaTela, LinearLayout.LayoutParams(0, WRAP, 3f))
-        areaDeJogo.addView(direitaDaTela, LinearLayout.LayoutParams(0, WRAP, 2f))
-        raiz.addView(areaDeJogo, LinearLayout.LayoutParams(MATCH, WRAP))
+        // Controles: quatro botões em cruz à esquerda e um botão grande de girar à direita.
+        val lado = 60
+        fun celulaDaCruz(botao: Button?): View =
+            FrameLayout(this).apply { if (botao != null) addView(botao) }
+        fun linhaDaCruz(a: View, b: View, c: View): LinearLayout =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(a, LinearLayout.LayoutParams(dp(lado), dp(lado)))
+                addView(b, LinearLayout.LayoutParams(dp(lado), dp(lado)))
+                addView(c, LinearLayout.LayoutParams(dp(lado), dp(lado)))
+            }
+        val cima = botaoRedondo("Descer", lado, BotaoRedondoDrawable.FORMA_CIMA) {
+            if (escolhendo) comecar() else jogar { jogo.descerComPonto() to TipoDeJogada.QUEDA }
+        }
+        val esquerda = botaoRedondo("Esquerda", lado, BotaoRedondoDrawable.FORMA_ESQUERDA) {
+            if (escolhendo) trocarCor() else jogar { jogo.esquerda() to TipoDeJogada.LADO }
+        }
+        val direita = botaoRedondo("Direita", lado, BotaoRedondoDrawable.FORMA_DIREITA) {
+            if (escolhendo) alternarVelocidade() else jogar { jogo.direita() to TipoDeJogada.LADO }
+        }
+        val baixo = botaoRedondo("Soltar", lado, BotaoRedondoDrawable.FORMA_BAIXO) {
+            if (escolhendo) trocarModo(1) else jogar { jogo.soltar() to TipoDeJogada.SOLTAR }
+        }
+        val cruz = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(linhaDaCruz(celulaDaCruz(null), celulaDaCruz(cima), celulaDaCruz(null)))
+            addView(linhaDaCruz(celulaDaCruz(esquerda), celulaDaCruz(null), celulaDaCruz(direita)))
+            addView(linhaDaCruz(celulaDaCruz(null), celulaDaCruz(baixo), celulaDaCruz(null)))
+        }
+        val girar = botaoRedondo("Girar", 118, BotaoRedondoDrawable.FORMA_GIRAR) {
+            if (escolhendo) comecar() else jogar { jogo.girar() to TipoDeJogada.GIRO }
+        }
+        val controles = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(cruz, LinearLayout.LayoutParams(0, WRAP, 1f).apply { gravity = Gravity.CENTER_VERTICAL })
+            addView(girar, LinearLayout.LayoutParams(dp(118), dp(118)).apply { setMargins(dp(8), 0, dp(8), 0) })
+        }
+        raiz.addView(controles, LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = dp(8) })
 
+        // O chanfro da carcaça fica na altura da divisão entre a telinha e os controles.
+        raiz.viewTreeObserver.addOnGlobalLayoutListener {
+            carcaca.yDaDivisao = fileiraDaDivisao.top - dp(10).toFloat()
+        }
         aplicarTema()
         return raiz
     }
 
-    private fun linha(vararg botoes: Button): LinearLayout =
-        LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            for (b in botoes) addView(b)
+    private fun rotuloDecorativo(texto: String): TextView =
+        TextView(this).apply {
+            text = texto
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
+            typeface = Typeface.DEFAULT_BOLD
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            rotulosDecorativos.add(this)
         }
 
-    private fun botao(rotulo: String, alturaDp: Int, aoClicar: () -> Unit): Button =
+    /** Botão redondo. O nome vai na descrição, que é o que o TalkBack lê. */
+    private fun botaoRedondo(nome: String, tamanhoDp: Int, forma: Int, aoClicar: () -> Unit): Button =
         Button(this).apply {
-            text = rotulo
-            isAllCaps = false
+            text = ""
+            contentDescription = nome
             stateListAnimator = null
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (alturaDp >= 100) 20f else if (alturaDp >= 70) 22f else if (alturaDp >= 50) 14f else 12f)
-            typeface = Typeface.DEFAULT_BOLD
-            setTextColor(TEMAS[indiceDaCor].textoDoBotao)
             minimumHeight = 0
             minimumWidth = 0
-            setPadding(dp(2), 0, dp(2), 0)
-            background = GradientDrawable().apply {
-                setColor(COR_BOTAO)
-                cornerRadius = dp(12).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(0, dp(alturaDp), 1f).apply { setMargins(dp(3), dp(4), dp(3), dp(0)) }
+            setPadding(0, 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(dp(tamanhoDp), dp(tamanhoDp))
             setOnClickListener { aoClicar() }
-            todosOsBotoes.add(this)
+            botoesRedondos.add(this to forma)
         }
 
     /** Pinta o aparelho com a cor escolhida: carcaça, botões e texto. */
     private fun aplicarTema() {
         val tema = TEMAS[indiceDaCor]
-        raiz.background = if (tema.transparente) CircuitosDrawable(tema.carcaca) else GradientDrawable().apply { setColor(tema.carcaca) }
+        carcaca.cor = tema.carcaca
+        carcaca.transparente = tema.transparente
+        raiz.invalidate()
+        raiz.background.invalidateSelf()
         tvStatus.setTextColor(tema.texto)
-        for (b in todosOsBotoes) {
-            b.background = GradientDrawable().apply {
-                setColor(tema.botao)
-                cornerRadius = dp(14).toFloat()
-                setStroke(dp(2), escurecer(tema.botao))
-            }
-            b.setTextColor(tema.textoDoBotao)
+        for ((botao, forma) in botoesRedondos) {
+            botao.background = BotaoRedondoDrawable(tema.botao, tema.textoDoBotao, forma)
         }
+        for (r in rotulosDecorativos) r.setTextColor(tema.texto)
         tabuleiro.invalidate()
     }
 
@@ -202,15 +256,12 @@ class TetrisActivity : Activity() {
         voz.falarJa("Cor: ${TEMAS[indiceDaCor].nome}.")
     }
 
-    private fun escurecer(cor: Int): Int =
-        Color.rgb((Color.red(cor) * 0.6f).toInt(), (Color.green(cor) * 0.6f).toInt(), (Color.blue(cor) * 0.6f).toInt())
-
     // ---------- jogo ----------
 
     private fun novaPartida(primeira: Boolean) {
         handler.removeCallbacks(passo)
         pausadoPeloJogador = false
-        if (::btnPausar.isInitialized) btnPausar.text = "Pausar"
+        if (::btnPausar.isInitialized) btnPausar.contentDescription = "Pausar"
         jogo = Tetris(modo = modos[indiceDoModo])
         sons.tocar("nova")
         atualizar()
@@ -227,7 +278,7 @@ class TetrisActivity : Activity() {
         handler.removeCallbacksAndMessages(null)
         escolhendo = true
         pausadoPeloJogador = false
-        btnPausar.text = "Começar"
+        btnPausar.contentDescription = "Começar"
         jogo = Tetris(modo = modos[indiceDoModo])
         atualizar()
         voz.falar(
@@ -290,7 +341,7 @@ class TetrisActivity : Activity() {
             return
         }
         pausadoPeloJogador = !pausadoPeloJogador
-        btnPausar.text = if (pausadoPeloJogador) "Continuar" else "Pausar"
+        btnPausar.contentDescription = if (pausadoPeloJogador) "Continuar" else "Pausar"
         voz.falar(if (pausadoPeloJogador) "Jogo pausado." else "Continuando.")
         agendarQueda()
     }
@@ -481,55 +532,46 @@ class TetrisActivity : Activity() {
 
         override fun onDraw(canvas: Canvas) {
             val jogo = jogoAtual ?: return
-            val celula = min(width / (Tetris.COLUNAS + 6.8f), height / (Tetris.LINHAS + 1.8f))
-            val margem = celula * 0.9f
+            val celula = min(width / (Tetris.COLUNAS + 6.4f), height / (Tetris.LINHAS + 1.8f))
+            val margem = celula * 0.7f
             val larguraDoTabuleiro = celula * Tetris.COLUNAS
             val larguraDaTela = larguraDoTabuleiro + celula * 5
             val esquerda = (width - larguraDaTela) / 2f
             val topo = (height - celula * Tetris.LINHAS) / 2f
             val baixo = topo + celula * Tetris.LINHAS
 
-            // Moldura clara em volta da telinha, com quadradinhos de enfeite nos lados, como no aparelho.
+            // Moldura preta em volta do visor.
             tinta.style = Paint.Style.FILL
             tinta.color = COR_MOLDURA
             retangulo.set(esquerda - margem, topo - margem, esquerda + larguraDaTela + margem, baixo + margem)
-            canvas.drawRoundRect(retangulo, margem, margem, tinta)
-            tinta.style = Paint.Style.STROKE
-            tinta.strokeWidth = max(1.5f, celula / 12f)
-            tinta.color = COR_ENFEITE
-            val lado = celula * 0.45f
-            var y = topo
-            while (y + lado < baixo) {
-                canvas.drawRect(esquerda - margem * 0.7f, y, esquerda - margem * 0.7f + lado, y + lado, tinta)
-                canvas.drawRect(esquerda + larguraDaTela + margem * 0.7f - lado, y, esquerda + larguraDaTela + margem * 0.7f, y + lado, tinta)
-                y += celula * 1.6f
-            }
+            canvas.drawRoundRect(retangulo, margem * 0.6f, margem * 0.6f, tinta)
 
-            // Aparência simples, de visor de jogo antigo: fundo claro e blocos escuros, sem cores.
-            tinta.style = Paint.Style.FILL
+            // Visor verde-oliva claro.
             tinta.color = COR_VISOR
             canvas.drawRect(esquerda, topo, esquerda + larguraDaTela, baixo, tinta)
+            // linha que separa o tabuleiro do painel da próxima peça
             tinta.style = Paint.Style.STROKE
             tinta.strokeWidth = max(2f, celula / 8f)
             tinta.color = COR_BLOCO
-            canvas.drawRect(esquerda, topo, esquerda + larguraDoTabuleiro, baixo, tinta)
+            canvas.drawLine(esquerda + larguraDoTabuleiro, topo, esquerda + larguraDoTabuleiro, baixo, tinta)
 
+            // blocos apagados, quase invisíveis, e blocos acesos
             for (l in 0 until Tetris.LINHAS) {
                 for (c in 0 until Tetris.COLUNAS) {
-                    if (jogo.celula(l, c) != 0) quadrado(canvas, esquerda, topo, celula, l, c)
+                    quadrado(canvas, esquerda, topo, celula, l, c, aceso = jogo.celula(l, c) != 0)
                 }
             }
             if (!jogo.fimDeJogo) {
                 val bomba = jogo.tipoAtual == TipoDePeca.BOMBA
                 for ((l, c) in jogo.celulasDaPeca()) {
                     if (bomba) bombaNaTela(canvas, esquerda, topo, celula, l, c)
-                    else quadrado(canvas, esquerda, topo, celula, l, c)
+                    else quadrado(canvas, esquerda, topo, celula, l, c, aceso = true)
                 }
             }
 
             // próxima peça, ao lado
             val xProxima = esquerda + larguraDoTabuleiro + celula
-            for ((l, c) in jogo.proxima.celulas(0)) quadrado(canvas, xProxima, topo + celula, celula, l, c)
+            for ((l, c) in jogo.proxima.celulas(0)) quadrado(canvas, xProxima, topo + celula, celula, l, c, aceso = true)
         }
 
         /** A bomba é um bloco só com um X, para quem enxerga distinguir. */
@@ -544,17 +586,20 @@ class TetrisActivity : Activity() {
             canvas.drawLine(x + celula - 2, y + 2, x + 2, y + celula - 2, tinta)
         }
 
-        private fun quadrado(canvas: Canvas, x0: Float, y0: Float, celula: Float, l: Int, c: Int) {
+        /** Bloco do visor: borda quadrada, um espaço e o miolo cheio. Apagado, fica quase invisível (10%). */
+        private fun quadrado(canvas: Canvas, x0: Float, y0: Float, celula: Float, l: Int, c: Int, aceso: Boolean) {
             val x = x0 + c * celula
             val y = y0 + l * celula
-            retangulo.set(x + 1, y + 1, x + celula - 1, y + celula - 1)
-            tinta.style = Paint.Style.FILL
             tinta.color = COR_BLOCO
-            canvas.drawRect(retangulo, tinta)
-            // um furo claro no meio, como nos blocos dos visores antigos
-            tinta.color = COR_VISOR
-            val m = celula * 0.3f
+            tinta.alpha = if (aceso) 255 else 26
+            tinta.style = Paint.Style.STROKE
+            tinta.strokeWidth = max(1.5f, celula * 0.12f)
+            val e = celula * 0.12f
+            canvas.drawRect(x + e, y + e, x + celula - e, y + celula - e, tinta)
+            tinta.style = Paint.Style.FILL
+            val m = celula * 0.34f
             canvas.drawRect(x + m, y + m, x + celula - m, y + celula - m, tinta)
+            tinta.alpha = 255
         }
     }
 
@@ -566,10 +611,9 @@ class TetrisActivity : Activity() {
         private val COR_TITULO = Color.parseColor("#FFD54F")
         private val COR_BOTAO = Color.parseColor("#3949AB")
 
-        private val COR_VISOR = Color.parseColor("#B7C48E")
+        private val COR_VISOR = Color.parseColor("#9EAD86")
         private val COR_BLOCO = Color.parseColor("#1F2A10")
-        private val COR_MOLDURA = Color.parseColor("#E6ECEE")
-        private val COR_ENFEITE = Color.parseColor("#9AA7AB")
+        private val COR_MOLDURA = Color.parseColor("#0F0F0F")
 
         private fun escuro(cor: Int): Boolean = 0.299 * Color.red(cor) + 0.587 * Color.green(cor) + 0.114 * Color.blue(cor) < 140
 
@@ -589,49 +633,4 @@ class TetrisActivity : Activity() {
             Tema("transparente", Color.parseColor("#CFDDE2"), AMARELO_BOTAO, transparente = true)
         )
     }
-}
-
-/** Fundo do aparelho transparente: dá para ver a plaquinha de circuito por dentro. */
-private class CircuitosDrawable(private val fundo: Int) : Drawable() {
-    private val tinta = Paint(Paint.ANTI_ALIAS_FLAG)
-
-    override fun draw(canvas: Canvas) {
-        val w = bounds.width().toFloat()
-        val h = bounds.height().toFloat()
-        val sorteio = Random(5)
-        tinta.style = Paint.Style.FILL
-        tinta.color = fundo
-        canvas.drawRect(bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat(), tinta)
-        // trilhas do circuito: linhas que andam na horizontal e na vertical
-        tinta.style = Paint.Style.STROKE
-        tinta.strokeWidth = max(2f, w / 150f)
-        tinta.color = Color.parseColor("#6BA38C")
-        repeat(26) {
-            var x = sorteio.nextFloat() * w
-            var y = sorteio.nextFloat() * h
-            var horizontal = sorteio.nextBoolean()
-            repeat(3) {
-                val tamanho = (0.05f + 0.18f * sorteio.nextFloat()) * (if (horizontal) w else h) * (if (sorteio.nextBoolean()) 1 else -1)
-                val x2 = if (horizontal) (x + tamanho).coerceIn(0f, w) else x
-                val y2 = if (horizontal) y else (y + tamanho).coerceIn(0f, h)
-                canvas.drawLine(x, y, x2, y2, tinta)
-                x = x2
-                y = y2
-                horizontal = !horizontal
-            }
-            tinta.style = Paint.Style.FILL
-            canvas.drawCircle(x, y, w / 90f, tinta)
-            tinta.style = Paint.Style.STROKE
-        }
-        // dois chips escuros
-        tinta.style = Paint.Style.FILL
-        tinta.color = Color.parseColor("#33403B")
-        canvas.drawRect(w * 0.12f, h * 0.55f, w * 0.30f, h * 0.60f, tinta)
-        canvas.drawRect(w * 0.66f, h * 0.20f, w * 0.88f, h * 0.25f, tinta)
-    }
-
-    override fun setAlpha(alpha: Int) {}
-    override fun setColorFilter(colorFilter: ColorFilter?) {}
-    @Suppress("OVERRIDE_DEPRECATION")
-    override fun getOpacity(): Int = PixelFormat.OPAQUE
 }
