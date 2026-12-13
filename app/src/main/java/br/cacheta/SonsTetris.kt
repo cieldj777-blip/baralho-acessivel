@@ -35,6 +35,8 @@ class SonsTetris(contexto: Context) {
             "bloqueado" to R.raw.tetris_bloqueado,
             "travar" to R.raw.tetris_travar,
             "linha" to R.raw.tetris_linha,
+            "linha2" to R.raw.tetris_linha2,
+            "linha3" to R.raw.tetris_linha3,
             "quatro" to R.raw.tetris_quatro,
             "nivel" to R.raw.tetris_nivel,
             "fim" to R.raw.tetris_fim,

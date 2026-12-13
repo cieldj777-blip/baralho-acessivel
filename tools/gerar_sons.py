@@ -70,8 +70,6 @@ salvar("tetris_descer", sequencia([380, 300], 0.03, 0.06))
 salvar("tetris_girar", sequencia([700, 940], 0.05, 0.07))
 salvar("tetris_bloqueado", nota(110, 0.16, 1.0, "quadrada"))
 salvar("tetris_travar", junta([(0.0, estalo(0.16, 1.5, 70)), (0.0, 0.4 * nota(160, 0.12))], 0.16))
-salvar("tetris_linha", sequencia([523, 659, 784, 1047], 0.07, 0.18))
-salvar("tetris_quatro", sequencia([523, 659, 784, 1047, 784, 1047, 1319, 1568], 0.08, 0.22))
 salvar("tetris_nivel", sequencia([440, 554, 659], 0.12, 0.3))
 def melodia(notas, forca=1.0):
     """notas: lista de (frequência, duração). Onda meio quadrada, tom de aparelhinho."""
@@ -90,3 +88,19 @@ salvar("tetris_nascer", nota(1000, 0.03, 0.4))
 print("sons do tetris ok")
 salvar("tetris_fim", melodia([(659, .18), (587, .18), (523, .18), (494, .18), (440, .18), (392, .18),
                               (330, .22), (294, .22), (262, .6)]))
+
+# Linha feita: bips rápidos subindo do grave ao agudo, como passar o dedo no teclado, e um "tum" no fim.
+ESCALA = [0, 2, 4, 5, 7, 9, 11]
+def subida(quantas, passo=0.03, base=220):
+    notas = []
+    for i in range(quantas):
+        grau = ESCALA[i % 7] + 12 * (i // 7)
+        notas.append(base * 2 ** (grau / 12))
+    corpo = junta([(i * passo, 0.5 * nota(f, 0.05, 0.9, "quadrada") + 0.5 * nota(f, 0.05, 0.9)) for i, f in enumerate(notas)], quantas * passo + 0.1)
+    fim = quantas * passo
+    return junta([(0.0, corpo), (fim, 0.8 * nota(85, 0.2) + 0.0)], fim + 0.25)
+
+salvar("tetris_linha", subida(8))
+salvar("tetris_linha2", subida(12))
+salvar("tetris_linha3", subida(16))
+salvar("tetris_quatro", subida(24, 0.028, 196))

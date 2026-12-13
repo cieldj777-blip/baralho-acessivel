@@ -275,7 +275,7 @@ class TetrisActivity : Activity() {
             if (lance.linhasFeitas >= 4) {
                 handler.postDelayed({ sons.tocar("quatro") }, 120)
             } else if (lance.linhasFeitas > 0) {
-                handler.postDelayed({ sons.tocar("linha", 1f, 0.9f + 0.1f * lance.linhasFeitas) }, 120)
+                handler.postDelayed({ sons.tocar("linha" + (if (lance.linhasFeitas == 1) "" else lance.linhasFeitas.toString())) }, 120)
             }
             if (lance.nivelSubiu) {
                 handler.postDelayed({ sons.tocar("nivel") }, 650)
