@@ -38,7 +38,8 @@ class SonsTetris(contexto: Context) {
             "quatro" to R.raw.tetris_quatro,
             "nivel" to R.raw.tetris_nivel,
             "fim" to R.raw.tetris_fim,
-            "nova" to R.raw.tetris_nova
+            "nova" to R.raw.tetris_nova,
+            "nascer" to R.raw.tetris_nascer
         )) {
             ids[nome] = piscina.load(contexto, recurso, 1)
         }

@@ -73,6 +73,19 @@ salvar("tetris_travar", junta([(0.0, estalo(0.16, 1.5, 70)), (0.0, 0.4 * nota(16
 salvar("tetris_linha", sequencia([523, 659, 784, 1047], 0.07, 0.18))
 salvar("tetris_quatro", sequencia([523, 659, 784, 1047, 784, 1047, 1319, 1568], 0.08, 0.22))
 salvar("tetris_nivel", sequencia([440, 554, 659], 0.12, 0.3))
-salvar("tetris_fim", sequencia([523, 440, 392, 262], 0.22, 0.5))
-salvar("tetris_nova", sequencia([392, 523, 659], 0.08, 0.14))
+def melodia(notas, forca=1.0):
+    """notas: lista de (frequência, duração). Onda meio quadrada, tom de aparelhinho."""
+    partes, inicio = [], 0.0
+    for f, d in notas:
+        if f > 0:
+            partes.append((inicio, 0.5 * nota(f, d * 0.95, forca, "quadrada") + 0.5 * nota(f, d * 0.95, forca)))
+        inicio += d
+    return junta(partes, inicio + 0.1)
+
+# Canção folclórica russa, de domínio público, em versão curta para o começo.
+salvar("tetris_nova", melodia([(659, .2), (494, .1), (523, .1), (587, .2), (523, .1), (494, .1),
+                               (440, .2), (440, .1), (523, .1), (659, .2), (587, .1), (523, .1), (494, .3)]))
+salvar("tetris_nascer", nota(1000, 0.03, 0.4))
 print("sons do tetris ok")
+salvar("tetris_fim", melodia([(659, .18), (587, .18), (523, .18), (494, .18), (440, .18), (392, .18),
+                              (330, .22), (294, .22), (262, .6)]))

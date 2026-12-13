@@ -183,10 +183,11 @@ class TetrisActivity : Activity() {
         sons.tocar("nova")
         atualizar()
         val abertura = "Tetris. Velocidade: ${nomeDaVelocidade()}. " + descricaoDaPeca()
-        voz.falar(abertura)
-        handler.postDelayed({ guia() }, 500)
+        // a musiquinha toca primeiro; a voz e a queda esperam ela acabar
+        handler.postDelayed({ voz.falar(abertura) }, 2300)
+        handler.postDelayed({ guia() }, 3000)
         if (!primeira) tabuleiro.invalidate()
-        agendarQueda()
+        handler.postDelayed({ agendarQueda() }, 2400)
     }
 
     private fun rotuloDoSom(): String = if (sons.ligados) "Som: ligado" else "Som: desligado"
@@ -239,7 +240,8 @@ class TetrisActivity : Activity() {
             if (lance.fim) {
                 terminar()
             } else {
-                handler.postDelayed({ guia() }, 250)
+                handler.postDelayed({ sons.tocar("nascer", 0.7f) }, 300)
+                handler.postDelayed({ guia() }, 450)
                 if (velocidade <= 1) voz.falar(descricaoDaPeca())
             }
             return
@@ -280,10 +282,10 @@ class TetrisActivity : Activity() {
         val recorde = prefs.getInt("tetris_recorde", 0)
         val novo = jogo.pontos > recorde
         if (novo) prefs.edit().putInt("tetris_recorde", jogo.pontos).apply()
-        voz.falar(
+        handler.postDelayed({ voz.falar(
             "Fim de jogo. ${jogo.pontos} pontos, ${jogo.linhas} linhas." +
                 if (novo) " Novo recorde!" else " Seu recorde é $recorde."
-        )
+        ) }, 2200)
     }
 
     private fun dizerPeca() {
