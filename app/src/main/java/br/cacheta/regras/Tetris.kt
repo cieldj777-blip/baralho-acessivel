@@ -178,6 +178,35 @@ class Tetris(private val random: Random = Random.Default) {
 
     // ---------- descrição para a voz ----------
 
+    /** Como a peça está virada agora, dito de um jeito que dá para imaginar. */
+    fun orientacao(): String {
+        val g = giros % 4
+        val emPe = g % 2 == 1
+        return when (tipoAtual) {
+            TipoDePeca.O -> "quadrado"
+            TipoDePeca.I -> if (emPe) "em pé, quatro na vertical" else "deitada, quatro na horizontal"
+            TipoDePeca.S, TipoDePeca.Z -> if (emPe) "em pé" else "deitada"
+            TipoDePeca.T -> when (g) {
+                0 -> "com a ponta para cima"
+                1 -> "com a ponta para a direita"
+                2 -> "com a ponta para baixo"
+                else -> "com a ponta para a esquerda"
+            }
+            TipoDePeca.J -> when (g) {
+                0 -> "três na horizontal, com um bloco em cima à esquerda"
+                1 -> "três na vertical, com um bloco em cima à direita"
+                2 -> "três na horizontal, com um bloco embaixo à direita"
+                else -> "três na vertical, com um bloco embaixo à esquerda"
+            }
+            TipoDePeca.L -> when (g) {
+                0 -> "três na horizontal, com um bloco em cima à direita"
+                1 -> "três na vertical, com um bloco embaixo à direita"
+                2 -> "três na horizontal, com um bloco embaixo à esquerda"
+                else -> "três na vertical, com um bloco em cima à esquerda"
+            }
+        }
+    }
+
     /** Altura de cada coluna (0 = vazia), da esquerda para a direita. */
     fun alturas(): IntArray =
         IntArray(COLUNAS) { c ->

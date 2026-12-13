@@ -41,6 +41,7 @@ class TetrisActivity : Activity() {
     private lateinit var tabuleiro: TabuleiroView
     private lateinit var btnVelocidade: Button
     private lateinit var btnPausar: Button
+    private lateinit var btnSom: Button
     private var pausadoPeloJogador = false
 
     private var pausado = false
@@ -103,15 +104,8 @@ class TetrisActivity : Activity() {
         }
         raiz.addView(tvStatus, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        // Parte de cima: pausar, nova partida e voltar (longe da área de jogo, para não tocar sem querer).
-        btnPausar = botao("Pausar", 44) { alternarPausa() }
-        raiz.addView(
-            linha(
-                btnPausar,
-                botao("Nova partida", 44) { novaPartida(primeira = false) },
-                botao("Voltar", 44) { finish() }
-            )
-        )
+        btnPausar = botao("Pausar", 40) { alternarPausa() }
+        btnSom = botao(rotuloDoSom(), 40) { alternarSom() }
 
         tabuleiro = TabuleiroView(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         raiz.addView(tabuleiro, LinearLayout.LayoutParams(MATCH, 0, 1f))
@@ -145,6 +139,15 @@ class TetrisActivity : Activity() {
                 botao("Dizer peça", 56) { dizerPeca() }
             )
         )
+        // Ainda mais embaixo, bem pequenos: pausar, som, nova partida e voltar.
+        raiz.addView(
+            linha(
+                btnPausar,
+                btnSom,
+                botao("Nova partida", 40) { novaPartida(primeira = false) },
+                botao("Voltar", 40) { finish() }
+            )
+        )
         return raiz
     }
 
@@ -159,7 +162,7 @@ class TetrisActivity : Activity() {
             text = rotulo
             isAllCaps = false
             stateListAnimator = null
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (alturaDp >= 100) 20f else if (alturaDp >= 70) 22f else 14f)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (alturaDp >= 100) 20f else if (alturaDp >= 70) 22f else if (alturaDp >= 50) 14f else 12f)
             typeface = Typeface.DEFAULT_BOLD
             setTextColor(Color.WHITE)
             minimumHeight = 0
@@ -188,6 +191,16 @@ class TetrisActivity : Activity() {
         handler.postDelayed({ guia() }, 500)
         if (!primeira) tabuleiro.invalidate()
         agendarQueda()
+    }
+
+    private fun rotuloDoSom(): String = if (sons.ligados) "Som: ligado" else "Som: desligado"
+
+    private fun alternarSom() {
+        sons.ligados = !sons.ligados
+        prefs.edit().putBoolean("sons", sons.ligados).apply()
+        btnSom.text = rotuloDoSom()
+        voz.falar(rotuloDoSom())
+        sons.tocar("clique")
     }
 
     private fun alternarPausa() {
@@ -247,6 +260,8 @@ class TetrisActivity : Activity() {
             TipoDeJogada.GIRO -> {
                 sons.naColuna("girar", jogo.colunaDoCentro())
                 handler.postDelayed({ guia() }, 120)
+                val colunas = jogo.celulasDaPeca().map { it.second }
+                voz.falar("${jogo.orientacao()}, colunas ${colunas.min() + 1} a ${colunas.max() + 1}.")
             }
             else -> {}
         }
@@ -350,45 +365,40 @@ class TetrisActivity : Activity() {
             val esquerda = (width - (larguraDoTabuleiro + celula * 5)) / 2f
             val topo = (height - celula * Tetris.LINHAS) / 2f
 
+            // Aparência simples, de visor de jogo antigo: fundo claro e blocos escuros, sem cores.
             tinta.style = Paint.Style.FILL
-            tinta.color = Color.parseColor("#1B1B1B")
+            tinta.color = COR_VISOR
+            canvas.drawRect(esquerda, topo, esquerda + larguraDoTabuleiro, topo + celula * Tetris.LINHAS, tinta)
+            tinta.style = Paint.Style.STROKE
+            tinta.strokeWidth = max(2f, celula / 8f)
+            tinta.color = COR_BLOCO
             canvas.drawRect(esquerda, topo, esquerda + larguraDoTabuleiro, topo + celula * Tetris.LINHAS, tinta)
 
             for (l in 0 until Tetris.LINHAS) {
                 for (c in 0 until Tetris.COLUNAS) {
-                    val v = jogo.celula(l, c)
-                    if (v != 0) quadrado(canvas, esquerda, topo, celula, l, c, COR_DAS_PECAS[v - 1], false)
+                    if (jogo.celula(l, c) != 0) quadrado(canvas, esquerda, topo, celula, l, c)
                 }
             }
             if (!jogo.fimDeJogo) {
-                for ((l, c) in jogo.celulasDoPouso()) {
-                    quadrado(canvas, esquerda, topo, celula, l, c, COR_DAS_PECAS[jogo.tipoAtual.ordinal], true)
-                }
-                for ((l, c) in jogo.celulasDaPeca()) {
-                    quadrado(canvas, esquerda, topo, celula, l, c, COR_DAS_PECAS[jogo.tipoAtual.ordinal], false)
-                }
+                for ((l, c) in jogo.celulasDaPeca()) quadrado(canvas, esquerda, topo, celula, l, c)
             }
 
             // próxima peça, ao lado
             val xProxima = esquerda + larguraDoTabuleiro + celula
-            for ((l, c) in jogo.proxima.celulas(0)) {
-                quadrado(canvas, xProxima - celula * 0f, topo + celula, celula, l, c, COR_DAS_PECAS[jogo.proxima.ordinal], false)
-            }
+            for ((l, c) in jogo.proxima.celulas(0)) quadrado(canvas, xProxima, topo + celula, celula, l, c)
         }
 
-        private fun quadrado(canvas: Canvas, x0: Float, y0: Float, celula: Float, l: Int, c: Int, cor: Int, contorno: Boolean) {
+        private fun quadrado(canvas: Canvas, x0: Float, y0: Float, celula: Float, l: Int, c: Int) {
             val x = x0 + c * celula
             val y = y0 + l * celula
             retangulo.set(x + 1, y + 1, x + celula - 1, y + celula - 1)
-            if (contorno) {
-                tinta.style = Paint.Style.STROKE
-                tinta.strokeWidth = max(2f, celula / 10f)
-                tinta.color = cor
-            } else {
-                tinta.style = Paint.Style.FILL
-                tinta.color = cor
-            }
-            canvas.drawRoundRect(retangulo, celula / 6f, celula / 6f, tinta)
+            tinta.style = Paint.Style.FILL
+            tinta.color = COR_BLOCO
+            canvas.drawRect(retangulo, tinta)
+            // um furo claro no meio, como nos blocos dos visores antigos
+            tinta.color = COR_VISOR
+            val m = celula * 0.3f
+            canvas.drawRect(x + m, y + m, x + celula - m, y + celula - m, tinta)
         }
     }
 
@@ -400,15 +410,7 @@ class TetrisActivity : Activity() {
         private val COR_TITULO = Color.parseColor("#FFD54F")
         private val COR_BOTAO = Color.parseColor("#3949AB")
 
-        /** Na ordem de [TipoDePeca]: I, O, T, S, Z, J, L. */
-        private val COR_DAS_PECAS = intArrayOf(
-            Color.parseColor("#00BCD4"),
-            Color.parseColor("#FDD835"),
-            Color.parseColor("#AB47BC"),
-            Color.parseColor("#66BB6A"),
-            Color.parseColor("#EF5350"),
-            Color.parseColor("#42A5F5"),
-            Color.parseColor("#FFA726")
-        )
+        private val COR_VISOR = Color.parseColor("#B7C48E")
+        private val COR_BLOCO = Color.parseColor("#1F2A10")
     }
 }

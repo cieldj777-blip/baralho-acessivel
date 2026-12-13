@@ -122,4 +122,21 @@ class TetrisTest {
             }
         }
     }
+
+    @Test
+    fun orientacaoMudaAoGirar() {
+        for (semente in 1..14) {
+            val jogo = Tetris(Random(semente))
+            if (jogo.tipoAtual == TipoDePeca.O) continue
+            val vistas = HashSet<String>()
+            vistas.add(jogo.orientacao())
+            repeat(3) {
+                assertTrue(jogo.girar().moveu)
+                vistas.add(jogo.orientacao())
+            }
+            // barra, S e Z têm duas posições; as outras (menos o quadrado) têm quatro
+            val esperado = if (jogo.tipoAtual in listOf(TipoDePeca.I, TipoDePeca.S, TipoDePeca.Z)) 2 else 4
+            assertEquals(esperado, vistas.size)
+        }
+    }
 }
