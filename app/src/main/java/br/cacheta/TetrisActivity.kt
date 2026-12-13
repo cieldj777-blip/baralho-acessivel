@@ -1,0 +1,388 @@
+package br.cacheta
+
+import android.app.Activity
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.TypedValue
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import br.cacheta.regras.Lance
+import br.cacheta.regras.Tetris
+import br.cacheta.regras.TipoDePeca
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * Tetris para jogar de olhos fechados: a posição da peça vira som (esquerda e direita no estéreo,
+ * tom pela altura onde ela cairia) e os botões ficam sempre nos mesmos lugares da tela.
+ *
+ * Quem enxerga vê o tabuleiro e joga com os mesmos botões.
+ */
+class TetrisActivity : Activity() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val diag = Diagnostico()
+    private lateinit var voz: Voz
+    private lateinit var sons: SonsTetris
+
+    private var jogo = Tetris()
+    private lateinit var tvStatus: TextView
+    private lateinit var tabuleiro: TabuleiroView
+    private lateinit var btnVelocidade: Button
+
+    private var pausado = false
+    private val prefs get() = getSharedPreferences("cacheta", MODE_PRIVATE)
+    private var velocidade: Int
+        get() = prefs.getInt("tetris_velocidade", 0)
+        set(valor) = prefs.edit().putInt("tetris_velocidade", valor).apply()
+
+    private val passo = object : Runnable {
+        override fun run() {
+            if (pausado || jogo.fimDeJogo || velocidade == 0) return
+            depoisDeJogar(jogo.descer(), TipoDeJogada.QUEDA)
+            if (!jogo.fimDeJogo) handler.postDelayed(this, intervalo())
+        }
+    }
+
+    private enum class TipoDeJogada { LADO, GIRO, QUEDA, SOLTAR }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        voz = Voz(this, diag, prefs.getString("motor", null))
+        sons = SonsTetris(this)
+        sons.ligados = prefs.getBoolean("sons", true)
+        setContentView(montarTela())
+        novaPartida(primeira = true)
+    }
+
+    override fun onPause() {
+        pausado = true
+        handler.removeCallbacks(passo)
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        pausado = false
+        agendarQueda()
+    }
+
+    override fun onDestroy() {
+        handler.removeCallbacksAndMessages(null)
+        voz.encerrar()
+        sons.encerrar()
+        super.onDestroy()
+    }
+
+    // ---------- tela ----------
+
+    private fun montarTela(): View {
+        val raiz = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(COR_FUNDO)
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        tvStatus = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            setTextColor(COR_TITULO)
+            typeface = Typeface.DEFAULT_BOLD
+            isAccessibilityHeading = true
+        }
+        raiz.addView(tvStatus, LinearLayout.LayoutParams(MATCH, WRAP))
+
+        tabuleiro = TabuleiroView(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        raiz.addView(tabuleiro, LinearLayout.LayoutParams(MATCH, 0, 1f))
+
+        // Os botões ficam sempre nos mesmos lugares, para a mão aprender onde eles estão.
+        raiz.addView(
+            linha(
+                botao("Girar", 96) { jogar { jogo.girar() to TipoDeJogada.GIRO } },
+                botao("Soltar", 96) { jogar { jogo.soltar() to TipoDeJogada.SOLTAR } }
+            )
+        )
+        raiz.addView(
+            linha(
+                botao("Esquerda", 96) { jogar { jogo.esquerda() to TipoDeJogada.LADO } },
+                botao("Direita", 96) { jogar { jogo.direita() to TipoDeJogada.LADO } }
+            )
+        )
+        raiz.addView(
+            linha(
+                botao("Descer uma", 64) { jogar { jogo.descerComPonto() to TipoDeJogada.QUEDA } },
+                botao("Dizer peça", 64) { dizerPeca() },
+                botao("Ler tabuleiro", 64) { lerTabuleiro() }
+            )
+        )
+        btnVelocidade = botao(rotuloDaVelocidade(), 56) { alternarVelocidade() }
+        raiz.addView(
+            linha(
+                btnVelocidade,
+                botao("Nova partida", 56) { novaPartida(primeira = false) },
+                botao("Voltar", 56) { finish() }
+            )
+        )
+        return raiz
+    }
+
+    private fun linha(vararg botoes: Button): LinearLayout =
+        LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            for (b in botoes) addView(b)
+        }
+
+    private fun botao(rotulo: String, alturaDp: Int, aoClicar: () -> Unit): Button =
+        Button(this).apply {
+            text = rotulo
+            isAllCaps = false
+            stateListAnimator = null
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, if (alturaDp >= 90) 24f else 15f)
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.WHITE)
+            minimumHeight = 0
+            minimumWidth = 0
+            setPadding(dp(2), 0, dp(2), 0)
+            background = GradientDrawable().apply {
+                setColor(COR_BOTAO)
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(2), Color.WHITE)
+            }
+            layoutParams = LinearLayout.LayoutParams(0, dp(alturaDp), 1f).apply { setMargins(dp(3), dp(4), dp(3), dp(0)) }
+            setOnClickListener { aoClicar() }
+        }
+
+    // ---------- jogo ----------
+
+    private fun novaPartida(primeira: Boolean) {
+        handler.removeCallbacks(passo)
+        jogo = Tetris()
+        sons.tocar("nova")
+        atualizar()
+        val abertura = "Tetris. Velocidade: ${nomeDaVelocidade()}. " + descricaoDaPeca()
+        voz.falar(abertura)
+        handler.postDelayed({ guia() }, 500)
+        if (!primeira) tabuleiro.invalidate()
+        agendarQueda()
+    }
+
+    private fun jogar(acao: () -> Pair<Lance, TipoDeJogada>) {
+        if (jogo.fimDeJogo) {
+            voz.falar("O jogo acabou. Toque em nova partida para jogar de novo.")
+            return
+        }
+        val (lance, tipo) = acao()
+        depoisDeJogar(lance, tipo)
+        if (tipo == TipoDeJogada.SOLTAR || tipo == TipoDeJogada.QUEDA) agendarQueda() // recomeça a contagem
+    }
+
+    private fun depoisDeJogar(lance: Lance, tipo: TipoDeJogada) {
+        atualizar()
+        if (lance.travou) {
+            sons.tocar("travar")
+            if (lance.linhasFeitas >= 4) {
+                handler.postDelayed({ sons.tocar("quatro") }, 120)
+            } else if (lance.linhasFeitas > 0) {
+                handler.postDelayed({ sons.tocar("linha", 1f, 0.9f + 0.1f * lance.linhasFeitas) }, 120)
+            }
+            if (lance.nivelSubiu) {
+                handler.postDelayed({ sons.tocar("nivel") }, 650)
+                voz.falar("Nível ${jogo.nivel}.")
+            }
+            if (lance.linhasFeitas > 0) {
+                voz.falar(if (lance.linhasFeitas == 1) "Uma linha." else "${lance.linhasFeitas} linhas.")
+            }
+            if (lance.fim) {
+                terminar()
+            } else {
+                handler.postDelayed({ guia() }, 250)
+                if (velocidade <= 1) voz.falar(descricaoDaPeca())
+            }
+            return
+        }
+        if (!lance.moveu) {
+            sons.tocar("bloqueado")
+            return
+        }
+        when (tipo) {
+            TipoDeJogada.LADO -> {
+                sons.naColuna("clique", jogo.colunaDoCentro())
+                handler.postDelayed({ guia() }, 60)
+            }
+            TipoDeJogada.GIRO -> {
+                sons.naColuna("girar", jogo.colunaDoCentro())
+                handler.postDelayed({ guia() }, 120)
+            }
+            else -> {}
+        }
+    }
+
+    /** O tom da guia diz a que altura a peça pousaria; o lado diz em que coluna. */
+    private fun guia() {
+        if (jogo.fimDeJogo) return
+        sons.naColuna("guia", jogo.colunaDoCentro(), sons.tomDaAltura(jogo.alturaDoPouso()), 0.8f)
+    }
+
+    private fun terminar() {
+        handler.removeCallbacks(passo)
+        sons.tocar("fim")
+        val recorde = prefs.getInt("tetris_recorde", 0)
+        val novo = jogo.pontos > recorde
+        if (novo) prefs.edit().putInt("tetris_recorde", jogo.pontos).apply()
+        voz.falar(
+            "Fim de jogo. ${jogo.pontos} pontos, ${jogo.linhas} linhas." +
+                if (novo) " Novo recorde!" else " Seu recorde é $recorde."
+        )
+    }
+
+    private fun dizerPeca() {
+        voz.falar(descricaoDaPeca() + " " + (if (jogo.fimDeJogo) "O jogo acabou." else ""))
+        guia()
+    }
+
+    private fun descricaoDaPeca(): String =
+        "Peça ${jogo.tipoAtual.nomeFalado}. Próxima, ${jogo.proxima.nomeFalado}."
+
+    private fun lerTabuleiro() {
+        voz.falar("${jogo.pontos} pontos, ${jogo.linhas} linhas, nível ${jogo.nivel}. " + jogo.descreverTabuleiro())
+    }
+
+    private fun atualizar() {
+        val texto = "Tetris. Pontos: ${jogo.pontos}. Linhas: ${jogo.linhas}. Nível: ${jogo.nivel}." +
+            if (jogo.fimDeJogo) " Fim de jogo." else ""
+        if (tvStatus.text.toString() != texto) tvStatus.text = texto
+        tabuleiro.mostrar(jogo)
+    }
+
+    // ---------- velocidade ----------
+
+    private fun intervalo(): Long {
+        val base = when (velocidade) {
+            1 -> 2000L
+            2 -> 1000L
+            else -> 500L
+        }
+        return max(120L, base - (jogo.nivel - 1) * base / 12)
+    }
+
+    private fun agendarQueda() {
+        handler.removeCallbacks(passo)
+        if (!pausado && velocidade != 0 && !jogo.fimDeJogo) handler.postDelayed(passo, intervalo())
+    }
+
+    private fun nomeDaVelocidade(): String =
+        when (velocidade) {
+            0 -> "manual, a peça só desce quando você manda"
+            1 -> "lenta"
+            2 -> "média"
+            else -> "rápida"
+        }
+
+    private fun rotuloDaVelocidade(): String =
+        when (velocidade) {
+            0 -> "Velocidade: manual"
+            1 -> "Velocidade: lenta"
+            2 -> "Velocidade: média"
+            else -> "Velocidade: rápida"
+        }
+
+    private fun alternarVelocidade() {
+        velocidade = (velocidade + 1) % 4
+        btnVelocidade.text = rotuloDaVelocidade()
+        voz.falar("Velocidade: ${nomeDaVelocidade()}.")
+        agendarQueda()
+    }
+
+    private fun dp(valor: Int): Int = (valor * resources.displayMetrics.density + 0.5f).toInt()
+
+    // ---------- desenho ----------
+
+    /** Desenha o tabuleiro, a sombra de onde a peça cai e a próxima peça. */
+    private class TabuleiroView(contexto: Context) : View(contexto) {
+        private var jogoAtual: Tetris? = null
+        private val tinta = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val retangulo = RectF()
+
+        fun mostrar(jogo: Tetris) {
+            jogoAtual = jogo
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            val jogo = jogoAtual ?: return
+            val celula = min(width / (Tetris.COLUNAS + 5f), height / Tetris.LINHAS.toFloat())
+            val larguraDoTabuleiro = celula * Tetris.COLUNAS
+            val esquerda = (width - (larguraDoTabuleiro + celula * 5)) / 2f
+            val topo = (height - celula * Tetris.LINHAS) / 2f
+
+            tinta.style = Paint.Style.FILL
+            tinta.color = Color.parseColor("#1B1B1B")
+            canvas.drawRect(esquerda, topo, esquerda + larguraDoTabuleiro, topo + celula * Tetris.LINHAS, tinta)
+
+            for (l in 0 until Tetris.LINHAS) {
+                for (c in 0 until Tetris.COLUNAS) {
+                    val v = jogo.celula(l, c)
+                    if (v != 0) quadrado(canvas, esquerda, topo, celula, l, c, COR_DAS_PECAS[v - 1], false)
+                }
+            }
+            if (!jogo.fimDeJogo) {
+                for ((l, c) in jogo.celulasDoPouso()) {
+                    quadrado(canvas, esquerda, topo, celula, l, c, COR_DAS_PECAS[jogo.tipoAtual.ordinal], true)
+                }
+                for ((l, c) in jogo.celulasDaPeca()) {
+                    quadrado(canvas, esquerda, topo, celula, l, c, COR_DAS_PECAS[jogo.tipoAtual.ordinal], false)
+                }
+            }
+
+            // próxima peça, ao lado
+            val xProxima = esquerda + larguraDoTabuleiro + celula
+            for ((l, c) in jogo.proxima.celulas(0)) {
+                quadrado(canvas, xProxima - celula * 0f, topo + celula, celula, l, c, COR_DAS_PECAS[jogo.proxima.ordinal], false)
+            }
+        }
+
+        private fun quadrado(canvas: Canvas, x0: Float, y0: Float, celula: Float, l: Int, c: Int, cor: Int, contorno: Boolean) {
+            val x = x0 + c * celula
+            val y = y0 + l * celula
+            retangulo.set(x + 1, y + 1, x + celula - 1, y + celula - 1)
+            if (contorno) {
+                tinta.style = Paint.Style.STROKE
+                tinta.strokeWidth = max(2f, celula / 10f)
+                tinta.color = cor
+            } else {
+                tinta.style = Paint.Style.FILL
+                tinta.color = cor
+            }
+            canvas.drawRoundRect(retangulo, celula / 6f, celula / 6f, tinta)
+        }
+    }
+
+    companion object {
+        private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+        private const val WRAP = ViewGroup.LayoutParams.WRAP_CONTENT
+
+        private val COR_FUNDO = Color.parseColor("#0D1B2A")
+        private val COR_TITULO = Color.parseColor("#FFD54F")
+        private val COR_BOTAO = Color.parseColor("#3949AB")
+
+        /** Na ordem de [TipoDePeca]: I, O, T, S, Z, J, L. */
+        private val COR_DAS_PECAS = intArrayOf(
+            Color.parseColor("#00BCD4"),
+            Color.parseColor("#FDD835"),
+            Color.parseColor("#AB47BC"),
+            Color.parseColor("#66BB6A"),
+            Color.parseColor("#EF5350"),
+            Color.parseColor("#42A5F5"),
+            Color.parseColor("#FFA726")
+        )
+    }
+}

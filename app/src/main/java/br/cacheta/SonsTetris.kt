@@ -1,0 +1,68 @@
+package br.cacheta
+
+import android.content.Context
+import android.media.AudioAttributes
+import android.media.SoundPool
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Sons do Tetris. A coluna da peça vira posição no estéreo (esquerda a direita)
+ * e a altura onde ela cairia vira o tom (grave é baixo, agudo é alto).
+ */
+class SonsTetris(contexto: Context) {
+
+    var ligados = true
+
+    private val piscina = SoundPool.Builder()
+        .setMaxStreams(8)
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+        )
+        .build()
+    private val ids = HashMap<String, Int>()
+
+    init {
+        for ((nome, recurso) in listOf(
+            "clique" to R.raw.tetris_clique,
+            "guia" to R.raw.tetris_guia,
+            "girar" to R.raw.tetris_girar,
+            "bloqueado" to R.raw.tetris_bloqueado,
+            "travar" to R.raw.tetris_travar,
+            "linha" to R.raw.tetris_linha,
+            "quatro" to R.raw.tetris_quatro,
+            "nivel" to R.raw.tetris_nivel,
+            "fim" to R.raw.tetris_fim,
+            "nova" to R.raw.tetris_nova
+        )) {
+            ids[nome] = piscina.load(contexto, recurso, 1)
+        }
+    }
+
+    fun tocar(nome: String, volume: Float = 1f, velocidade: Float = 1f) {
+        if (!ligados) return
+        val id = ids[nome] ?: return
+        piscina.play(id, volume, volume, 1, 0, velocidade.coerceIn(0.5f, 2f))
+    }
+
+    /** Toca [nome] vindo do lado da [coluna] (0 a 9), com o tom pedido. */
+    fun naColuna(nome: String, coluna: Int, velocidade: Float = 1f, volume: Float = 1f) {
+        if (!ligados) return
+        val id = ids[nome] ?: return
+        val ang = coluna.coerceIn(0, 9) / 9.0 * (PI / 2)
+        val esquerda = (0.15 + 0.85 * cos(ang)).toFloat() * volume
+        val direita = (0.15 + 0.85 * sin(ang)).toFloat() * volume
+        piscina.play(id, esquerda, direita, 1, 0, velocidade.coerceIn(0.5f, 2f))
+    }
+
+    /** Tom da altura: pouso baixo é grave, pouso alto é agudo. */
+    fun tomDaAltura(altura: Int): Float = (0.55f + altura * 0.075f).coerceIn(0.55f, 2f)
+
+    fun encerrar() {
+        piscina.release()
+    }
+}

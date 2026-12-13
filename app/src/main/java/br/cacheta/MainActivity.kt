@@ -249,6 +249,7 @@ class MainActivity : Activity() {
         val btnBluetooth = botaoAcao("Jogar pelo Bluetooth, com amigos") { abrirBluetooth() }
         val btnOnline = botaoAcao("Jogar online, com um código") { abrirOnline() }
         val btnPaciencia = botaoAcao("Paciência, jogar sozinho") { startActivity(Intent(this, PacienciaActivity::class.java)) }
+        val btnTetris = botaoAcao("Tetris, com sons") { startActivity(Intent(this, TetrisActivity::class.java)) }
         btnLeque = botaoAcao(rotuloDoLeque()) { alternarLeque() }
         btnSons = botaoAcao(rotuloDosSons()) { alternarSons() }
         btnVoz = botaoAcao(rotuloDaVoz()) { alternarVoz() }
@@ -263,6 +264,7 @@ class MainActivity : Activity() {
             addView(btnBluetooth)
             addView(btnOnline)
             addView(btnPaciencia)
+            addView(btnTetris)
             addView(btnLeque)
             addView(btnSons)
             addView(btnVoz)

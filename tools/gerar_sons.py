@@ -49,3 +49,29 @@ salvar("vez", junta([(0.0, sino(880, 0.45, 0.8)), (0.16, sino(1320, 0.5, 0.8))],
 salvar("vitoria", junta([(0.0, sino(523, 0.5)), (0.14, sino(659, 0.5)), (0.28, sino(784, 0.5)), (0.42, sino(1047, 0.8))], 1.3))
 salvar("fim", junta([(0.0, sino(392, 0.5)), (0.2, sino(330, 0.8))], 1.1))
 print("ok")
+
+
+# ---------- sons do Tetris ----------
+def nota(f, d, forca=1.0, onda="seno"):
+    tt = t(d)
+    base = np.sin(2 * np.pi * f * tt)
+    if onda == "quadrada":
+        base = np.sign(base) * 0.6
+    env = np.minimum(1, tt * 400) * np.exp(-tt * (5 / d))
+    return forca * base * env
+
+def sequencia(freqs, passo, d, forca=1.0):
+    return junta([(i * passo, nota(f, d, forca)) for i, f in enumerate(freqs)], passo * len(freqs) + d)
+
+clique = (ruido_filtrado(0.04, 5.0) * np.exp(-t(0.04) * 90) + 0.7 * nota(1400, 0.04))
+salvar("tetris_clique", clique)
+salvar("tetris_guia", nota(523, 0.16, 1.0))
+salvar("tetris_girar", sequencia([700, 940], 0.05, 0.07))
+salvar("tetris_bloqueado", nota(110, 0.16, 1.0, "quadrada"))
+salvar("tetris_travar", junta([(0.0, estalo(0.16, 1.5, 70)), (0.0, 0.4 * nota(160, 0.12))], 0.16))
+salvar("tetris_linha", sequencia([523, 659, 784, 1047], 0.07, 0.18))
+salvar("tetris_quatro", sequencia([523, 659, 784, 1047, 784, 1047, 1319, 1568], 0.08, 0.22))
+salvar("tetris_nivel", sequencia([440, 554, 659], 0.12, 0.3))
+salvar("tetris_fim", sequencia([523, 440, 392, 262], 0.22, 0.5))
+salvar("tetris_nova", sequencia([392, 523, 659], 0.08, 0.14))
+print("sons do tetris ok")

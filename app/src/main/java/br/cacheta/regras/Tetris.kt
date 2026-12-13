@@ -1,0 +1,245 @@
+package br.cacheta.regras
+
+import kotlin.random.Random
+
+/** As sete peças do Tetris. [nomeFalado] é como a voz as chama. */
+enum class TipoDePeca(val nomeFalado: String, val tamanho: Int, val base: List<Pair<Int, Int>>) {
+    I("barra", 4, listOf(1 to 0, 1 to 1, 1 to 2, 1 to 3)),
+    O("quadrado", 2, listOf(0 to 0, 0 to 1, 1 to 0, 1 to 1)),
+    T("T", 3, listOf(0 to 1, 1 to 0, 1 to 1, 1 to 2)),
+    S("S", 3, listOf(0 to 1, 0 to 2, 1 to 0, 1 to 1)),
+    Z("Z", 3, listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2)),
+    J("J", 3, listOf(0 to 0, 1 to 0, 1 to 1, 1 to 2)),
+    L("L", 3, listOf(0 to 2, 1 to 0, 1 to 1, 1 to 2));
+
+    /** Células (linha, coluna) da peça girada [giros] vezes no sentido horário, dentro da caixa dela. */
+    fun celulas(giros: Int): List<Pair<Int, Int>> {
+        var atual = base
+        repeat(((giros % 4) + 4) % 4) { atual = atual.map { (l, c) -> c to (tamanho - 1 - l) } }
+        return atual
+    }
+}
+
+/** O que aconteceu depois de uma jogada. */
+class Lance(
+    val moveu: Boolean,
+    val travou: Boolean = false,
+    val linhasFeitas: Int = 0,
+    val nivelSubiu: Boolean = false,
+    val fim: Boolean = false
+)
+
+/**
+ * Tetris clássico: tabuleiro de 10 colunas por 20 linhas, sorteio em "sacos" de sete peças.
+ * Nada aqui depende do Android, então dá para testar à vontade.
+ */
+class Tetris(private val random: Random = Random.Default) {
+
+    private val grade = Array(LINHAS) { IntArray(COLUNAS) } // 0 = vazio, senão tipo.ordinal + 1
+
+    var tipoAtual: TipoDePeca = TipoDePeca.T
+        private set
+    var giros = 0
+        private set
+    var linha = 0
+        private set
+    var coluna = 0
+        private set
+    var proxima: TipoDePeca = TipoDePeca.T
+        private set
+
+    var pontos = 0
+        private set
+    var linhas = 0
+        private set
+    var fimDeJogo = false
+        private set
+
+    val nivel: Int
+        get() = 1 + linhas / 10
+
+    private val saco = ArrayList<TipoDePeca>()
+
+    init {
+        proxima = sortear()
+        nascer()
+    }
+
+    /** O que há na célula: 0 vazio, ou o número da peça que a ocupou. */
+    fun celula(l: Int, c: Int): Int = grade[l][c]
+
+    /** Células ocupadas pela peça que está caindo. */
+    fun celulasDaPeca(): List<Pair<Int, Int>> = posicoes(tipoAtual, giros, linha, coluna)
+
+    /** Onde a peça pararia se fosse solta agora (as mesmas células, mais embaixo). */
+    fun celulasDoPouso(): List<Pair<Int, Int>> = posicoes(tipoAtual, giros, linhaDePouso(), coluna)
+
+    fun linhaDePouso(): Int {
+        var l = linha
+        while (!colide(tipoAtual, giros, l + 1, coluna)) l++
+        return l
+    }
+
+    /** Altura da pilha onde a peça pousaria: 1 se pousa no chão, 20 se pousa no topo. */
+    fun alturaDoPouso(): Int = LINHAS - celulasDoPouso().maxOf { it.first }
+
+    /** Coluna do meio da peça, de 0 a 9. */
+    fun colunaDoCentro(): Int {
+        val cs = celulasDaPeca().map { it.second }
+        return (cs.min() + cs.max()) / 2
+    }
+
+    // ---------- jogadas ----------
+
+    fun esquerda(): Lance = deslocar(-1)
+
+    fun direita(): Lance = deslocar(1)
+
+    private fun deslocar(d: Int): Lance {
+        if (fimDeJogo || colide(tipoAtual, giros, linha, coluna + d)) return Lance(false)
+        coluna += d
+        return Lance(true)
+    }
+
+    /** Gira no sentido horário, empurrando um pouco para os lados (ou para baixo) se a peça estiver encostada. */
+    fun girar(): Lance {
+        if (fimDeJogo || tipoAtual == TipoDePeca.O) return Lance(false)
+        val novo = (giros + 1) % 4
+        for (abaixo in intArrayOf(0, 1)) {
+            for (empurrao in intArrayOf(0, -1, 1, -2, 2)) {
+                if (!colide(tipoAtual, novo, linha + abaixo, coluna + empurrao)) {
+                    giros = novo
+                    linha += abaixo
+                    coluna += empurrao
+                    return Lance(true)
+                }
+            }
+        }
+        return Lance(false)
+    }
+
+    /** Desce uma linha. Se não der, a peça trava no lugar. */
+    fun descer(): Lance {
+        if (fimDeJogo) return Lance(false)
+        if (!colide(tipoAtual, giros, linha + 1, coluna)) {
+            linha++
+            return Lance(true)
+        }
+        return travar()
+    }
+
+    /** Desce uma linha por conta do jogador (vale um ponto). */
+    fun descerComPonto(): Lance {
+        val r = descer()
+        if (r.moveu) pontos += 1
+        return r
+    }
+
+    /** Solta a peça até o fim e trava. */
+    fun soltar(): Lance {
+        if (fimDeJogo) return Lance(false)
+        val destino = linhaDePouso()
+        pontos += 2 * (destino - linha)
+        linha = destino
+        return travar()
+    }
+
+    private fun travar(): Lance {
+        for ((l, c) in celulasDaPeca()) grade[l][c] = tipoAtual.ordinal + 1
+        val feitas = limparLinhas()
+        val nivelAntes = nivel
+        linhas += feitas
+        pontos += nivelAntes * when (feitas) {
+            0 -> 0
+            1 -> 100
+            2 -> 300
+            3 -> 500
+            else -> 800
+        }
+        val subiu = nivel > nivelAntes
+        nascer()
+        return Lance(moveu = true, travou = true, linhasFeitas = feitas, nivelSubiu = subiu, fim = fimDeJogo)
+    }
+
+    private fun limparLinhas(): Int {
+        var feitas = 0
+        var l = LINHAS - 1
+        while (l >= 0) {
+            if (grade[l].all { it != 0 }) {
+                for (k in l downTo 1) grade[k] = grade[k - 1]
+                grade[0] = IntArray(COLUNAS)
+                feitas++
+            } else {
+                l--
+            }
+        }
+        return feitas
+    }
+
+    // ---------- descrição para a voz ----------
+
+    /** Altura de cada coluna (0 = vazia), da esquerda para a direita. */
+    fun alturas(): IntArray =
+        IntArray(COLUNAS) { c ->
+            val topo = (0 until LINHAS).firstOrNull { grade[it][c] != 0 }
+            if (topo == null) 0 else LINHAS - topo
+        }
+
+    /** Quantos buracos (células vazias com algo por cima) há em cada coluna. */
+    fun buracos(): IntArray =
+        IntArray(COLUNAS) { c ->
+            val topo = (0 until LINHAS).firstOrNull { grade[it][c] != 0 }
+            if (topo == null) 0 else (topo until LINHAS).count { grade[it][c] == 0 }
+        }
+
+    fun descreverTabuleiro(): String {
+        val a = alturas()
+        val b = buracos()
+        val texto = StringBuilder("Alturas das colunas, da esquerda para a direita: ${a.joinToString(", ")}.")
+        val comBuraco = (0 until COLUNAS).filter { b[it] > 0 }
+        if (comBuraco.isNotEmpty()) {
+            texto.append(" Buracos: ").append(comBuraco.joinToString("; ") { "${b[it]} na coluna ${it + 1}" }).append(".")
+        }
+        val cs = celulasDaPeca().map { it.second }
+        texto.append(" A peça ${tipoAtual.nomeFalado} está nas colunas ${cs.min() + 1} a ${cs.max() + 1}.")
+        return texto.toString()
+    }
+
+    // ---------- apoio ----------
+
+    private fun posicoes(tipo: TipoDePeca, g: Int, l: Int, c: Int): List<Pair<Int, Int>> =
+        tipo.celulas(g).map { (dl, dc) -> (l + dl) to (c + dc) }
+
+    private fun colide(tipo: TipoDePeca, g: Int, l: Int, c: Int): Boolean =
+        posicoes(tipo, g, l, c).any { (pl, pc) ->
+            pl < 0 || pl >= LINHAS || pc < 0 || pc >= COLUNAS || grade[pl][pc] != 0
+        }
+
+    private fun nascer() {
+        tipoAtual = proxima
+        proxima = sortear()
+        giros = 0
+        val cel = tipoAtual.celulas(0)
+        linha = -cel.minOf { it.first }
+        coluna = (COLUNAS - tipoAtual.tamanho) / 2
+        if (colide(tipoAtual, giros, linha, coluna)) fimDeJogo = true
+    }
+
+    private fun sortear(): TipoDePeca {
+        if (saco.isEmpty()) {
+            saco.addAll(TipoDePeca.values())
+            saco.shuffle(random)
+        }
+        return saco.removeAt(saco.size - 1)
+    }
+
+    /** Só para testes: enche a linha de baixo para cima, deixando livres as colunas pedidas. */
+    internal fun preencherLinha(l: Int, livres: Set<Int>) {
+        for (c in 0 until COLUNAS) grade[l][c] = if (c in livres) 0 else 1
+    }
+
+    companion object {
+        const val LINHAS = 20
+        const val COLUNAS = 10
+    }
+}
