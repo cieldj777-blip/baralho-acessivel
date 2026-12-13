@@ -44,7 +44,6 @@ class TetrisActivity : Activity() {
     private var jogo = Tetris()
     private lateinit var tvStatus: TextView
     private lateinit var tabuleiro: TabuleiroView
-    private lateinit var btnVelocidade: Button
     private lateinit var btnPausar: Button
     private var pausadoPeloJogador = false
     private lateinit var raiz: LinearLayout
@@ -126,9 +125,9 @@ class TetrisActivity : Activity() {
         raiz.addView(tabuleiro, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
         // Logo abaixo da telinha, como no minigame: três botões pequenos lado a lado
-        // (começar ou pausar, velocidade, som).
-        btnVelocidade = botao(rotuloDaVelocidade(), 44) { alternarVelocidade() }
-        raiz.addView(linha(btnPausar, btnVelocidade, botao("Dica", 44) { dizerDica() }))
+        // (começar ou pausar, ler o tabuleiro, dica). Velocidade, modo e cor se escolhem
+        // antes de começar, com as setas, como nos aparelhos.
+        raiz.addView(linha(btnPausar, botao("Ler tabuleiro", 44) { lerTabuleiro() }, botao("Dica", 44) { dizerDica() }))
 
         // Área de jogo, sempre nos mesmos lugares: três setas embaixo à esquerda,
         // "Soltar" em cima delas e o "Girar" sozinho do lado direito.
@@ -138,9 +137,9 @@ class TetrisActivity : Activity() {
         )
         esquerdaDaTela.addView(
             linha(
-                botao("Esquerda", 110) { if (escolhendo) trocarModo(-1) else jogar { jogo.esquerda() to TipoDeJogada.LADO } },
+                botao("Esquerda", 110) { if (escolhendo) trocarCor() else jogar { jogo.esquerda() to TipoDeJogada.LADO } },
                 botao("Soltar", 110) { if (escolhendo) trocarModo(1) else jogar { jogo.soltar() to TipoDeJogada.SOLTAR } },
-                botao("Direita", 110) { if (escolhendo) trocarModo(1) else jogar { jogo.direita() to TipoDeJogada.LADO } }
+                botao("Direita", 110) { if (escolhendo) alternarVelocidade() else jogar { jogo.direita() to TipoDeJogada.LADO } }
             )
         )
         val direitaDaTela = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -150,16 +149,6 @@ class TetrisActivity : Activity() {
         areaDeJogo.addView(direitaDaTela, LinearLayout.LayoutParams(0, WRAP, 2f))
         raiz.addView(areaDeJogo, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        // Mais embaixo ainda, bem pequenos.
-        raiz.addView(
-            linha(
-                botao("Ler tabuleiro", 40) { lerTabuleiro() },
-                botao("Dizer peça", 40) { dizerPeca() },
-                botao("Nova partida", 40) { escolherModo() },
-                botao("Voltar", 40) { finish() },
-                botao("Cor", 40) { trocarCor() }
-            )
-        )
         aplicarTema()
         return raiz
     }
@@ -210,7 +199,7 @@ class TetrisActivity : Activity() {
         indiceDaCor = (indiceDaCor + 1) % TEMAS.size
         aplicarTema()
         sons.tocar("clique")
-        voz.falarJa("Cor: ${TEMAS[indiceDaCor].nome}")
+        voz.falarJa("Cor: ${TEMAS[indiceDaCor].nome}.")
     }
 
     private fun escurecer(cor: Int): Int =
@@ -242,8 +231,10 @@ class TetrisActivity : Activity() {
         jogo = Tetris(modo = modos[indiceDoModo])
         atualizar()
         voz.falar(
-            "Escolha o modo. " + textoDoModo() +
-                " Soltar ou Direita troca de modo, Esquerda volta. Girar, Descer ou Começar inicia o jogo."
+            "Escolha como jogar. " + textoDoModo() +
+                " Velocidade: ${nomeDaVelocidade()}. Cor: ${TEMAS[indiceDaCor].nome}." +
+                " Soltar troca o modo, Direita troca a velocidade, Esquerda troca a cor." +
+                " Girar, Descer ou Começar inicia o jogo."
         )
     }
 
@@ -255,7 +246,7 @@ class TetrisActivity : Activity() {
         sons.tocar("clique", 1f, 0.8f + 0.2f * indiceDoModo)
         jogo = Tetris(modo = modos[indiceDoModo])
         atualizar()
-        voz.falar(textoDoModo())
+        voz.falarJa(textoDoModo())
     }
 
     private fun comecar() {
@@ -290,6 +281,10 @@ class TetrisActivity : Activity() {
     }
 
     private fun alternarPausa() {
+        if (jogo.fimDeJogo) {
+            escolherModo()
+            return
+        }
         if (escolhendo) {
             comecar()
             return
@@ -306,7 +301,7 @@ class TetrisActivity : Activity() {
             return
         }
         if (jogo.fimDeJogo) {
-            voz.falar("O jogo acabou. Toque em nova partida para jogar de novo.")
+            escolherModo() // como nos aparelhos: depois do fim, volta para a escolha
             return
         }
         val (lance, tipo) = acao()
@@ -402,22 +397,30 @@ class TetrisActivity : Activity() {
         val recorde = prefs.getInt("tetris_recorde", 0)
         val novo = jogo.pontos > recorde
         if (novo) prefs.edit().putInt("tetris_recorde", jogo.pontos).apply()
-        handler.postDelayed({ voz.falar(
-            "Fim de jogo. ${jogo.pontos} pontos, ${jogo.linhas} linhas." +
-                if (novo) " Novo recorde!" else " Seu recorde é $recorde."
-        ) }, 2200)
-    }
-
-    private fun dizerPeca() {
-        voz.falar(descricaoDaPeca() + " " + (if (jogo.fimDeJogo) "O jogo acabou." else ""))
-        guia()
+        handler.postDelayed({
+            voz.falar(
+                "Fim de jogo. ${jogo.pontos} pontos, ${jogo.linhas} linhas." +
+                    if (novo) " Novo recorde!" else " Seu recorde é $recorde."
+            ) {
+                // com leitor de tela, volta sozinho para a escolha; quem enxerga vê o placar até tocar
+                if (jogo.fimDeJogo && !escolhendo && voz.leitorDeTelaLigado()) escolherModo()
+            }
+        }, 2200)
     }
 
     private fun descricaoDaPeca(): String =
         "Peça ${jogo.tipoAtual.nomeFalado}. Próxima, ${jogo.proxima.nomeFalado}."
 
     private fun lerTabuleiro() {
-        voz.falar("${jogo.pontos} pontos, ${jogo.linhas} linhas, nível ${jogo.nivel}. " + jogo.descreverTabuleiro())
+        if (escolhendo) {
+            voz.falar("Escolha como jogar. " + textoDoModo() + " Velocidade: ${nomeDaVelocidade()}. Cor: ${TEMAS[indiceDaCor].nome}.")
+            return
+        }
+        voz.falar(
+            "${jogo.pontos} pontos, ${jogo.linhas} linhas, nível ${jogo.nivel}. " + jogo.descreverTabuleiro() +
+                " Próxima peça, ${jogo.proxima.nomeFalado}."
+        )
+        guia()
     }
 
     private fun atualizar() {
@@ -455,18 +458,9 @@ class TetrisActivity : Activity() {
             else -> "rápida"
         }
 
-    private fun rotuloDaVelocidade(): String =
-        when (velocidade) {
-            0 -> "Velocidade: manual"
-            1 -> "Velocidade: lenta"
-            2 -> "Velocidade: média"
-            else -> "Velocidade: rápida"
-        }
-
     private fun alternarVelocidade() {
         velocidade = (velocidade + 1) % 4
-        btnVelocidade.text = rotuloDaVelocidade()
-        voz.falar("Velocidade: ${nomeDaVelocidade()}.")
+        voz.falarJa("Velocidade: ${nomeDaVelocidade()}.")
         agendarQueda()
     }
 
