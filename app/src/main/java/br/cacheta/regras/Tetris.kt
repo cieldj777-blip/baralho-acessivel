@@ -206,8 +206,9 @@ class Tetris(private val random: Random = Random.Default, val modo: ModoDeJogo =
     // ---------- descrição para a voz ----------
 
     /** Como a peça está virada agora, dito de um jeito que dá para imaginar. */
-    fun orientacao(): String {
-        val g = giros % 4
+    fun orientacao(): String = orientacaoDe(giros % 4)
+
+    fun orientacaoDe(g: Int): String {
         val emPe = g % 2 == 1
         return when (tipoAtual) {
             TipoDePeca.O -> "quadrado"
@@ -260,6 +261,62 @@ class Tetris(private val random: Random = Random.Default, val modo: ModoDeJogo =
         val cs = celulasDaPeca().map { it.second }
         texto.append(" A peça ${tipoAtual.nomeFalado} está nas colunas ${cs.min() + 1} a ${cs.max() + 1}.")
         return texto.toString()
+    }
+
+    // ---------- dica ----------
+
+    /** O melhor lugar que o jogo acha para a peça: quantos giros a mais, e as colunas (de 0 a 9) que ela ocuparia. */
+    class Dica(val girosAMais: Int, val giros: Int, val primeiraColuna: Int, val ultimaColuna: Int, val linhasFeitas: Int)
+
+    fun dica(): Dica? {
+        if (fimDeJogo) return null
+        if (tipoAtual == TipoDePeca.BOMBA) return null
+        val giros = when (tipoAtual) {
+            TipoDePeca.O -> 1
+            TipoDePeca.I, TipoDePeca.S, TipoDePeca.Z -> 2
+            else -> 4
+        }
+        var melhor: Dica? = null
+        var melhorNota = Double.NEGATIVE_INFINITY
+        for (g in 0 until giros) {
+            val celulas0 = tipoAtual.celulas(g)
+            val l0 = -celulas0.minOf { it.first }
+            for (c in -3 until COLUNAS) {
+                if (colide(tipoAtual, g, l0, c)) continue
+                var l = l0
+                while (!colide(tipoAtual, g, l + 1, c)) l++
+                val cel = posicoes(tipoAtual, g, l, c)
+                val copia = Array(LINHAS) { grade[it].clone() }
+                for ((pl, pc) in cel) copia[pl][pc] = 1
+                val completas = (0 until LINHAS).filter { r -> copia[r].all { it != 0 } }
+                val sobra = (0 until LINHAS).filter { it !in completas }.map { copia[it] }
+                val limpa = Array(LINHAS) { i -> if (i < completas.size) IntArray(COLUNAS) else sobra[i - completas.size] }
+                val nota = avaliar(limpa, completas.size)
+                if (nota > melhorNota) {
+                    melhorNota = nota
+                    val cols = cel.map { it.second }
+                    melhor = Dica(((g - this.giros) % 4 + 4) % 4, g, cols.min(), cols.max(), completas.size)
+                }
+            }
+        }
+        return melhor
+    }
+
+    private fun avaliar(g: Array<IntArray>, linhasFeitas: Int): Double {
+        var altura = 0
+        var buracosTotal = 0
+        val alts = IntArray(COLUNAS)
+        for (c in 0 until COLUNAS) {
+            val topo = (0 until LINHAS).firstOrNull { g[it][c] != 0 }
+            if (topo != null) {
+                alts[c] = LINHAS - topo
+                altura += alts[c]
+                buracosTotal += (topo until LINHAS).count { g[it][c] == 0 }
+            }
+        }
+        var irregular = 0
+        for (c in 0 until COLUNAS - 1) irregular += kotlin.math.abs(alts[c] - alts[c + 1])
+        return -0.51 * altura + 0.76 * linhasFeitas * 3 - 0.36 * buracosTotal * 2 - 0.18 * irregular
     }
 
     // ---------- apoio ----------

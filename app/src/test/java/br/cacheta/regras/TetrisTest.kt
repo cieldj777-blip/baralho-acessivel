@@ -184,4 +184,29 @@ class TetrisTest {
             jogo.soltar()
         }
     }
+
+    @Test
+    fun dicaAcertaOBuracoDoQuadrado() {
+        val jogo = Tetris(Random(1), ModoDeJogo.QUADRADOS)
+        jogo.preencherLinha(19, setOf(4, 5))
+        jogo.preencherLinha(18, setOf(4, 5))
+        val dica = jogo.dica()!!
+        assertEquals(4, dica.primeiraColuna)
+        assertEquals(5, dica.ultimaColuna)
+        assertEquals(2, dica.linhasFeitas)
+    }
+
+    @Test
+    fun dicaSempreVale() {
+        for (semente in 1..10) {
+            val jogo = Tetris(Random(semente))
+            repeat(15) {
+                if (jogo.fimDeJogo) return@repeat
+                val d = jogo.dica()!!
+                repeat(d.girosAMais) { jogo.girar() }
+                assertTrue(d.primeiraColuna in 0 until Tetris.COLUNAS && d.ultimaColuna in 0 until Tetris.COLUNAS)
+                jogo.soltar()
+            }
+        }
+    }
 }

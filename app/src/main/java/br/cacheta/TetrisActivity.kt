@@ -42,7 +42,6 @@ class TetrisActivity : Activity() {
     private lateinit var tabuleiro: TabuleiroView
     private lateinit var btnVelocidade: Button
     private lateinit var btnPausar: Button
-    private lateinit var btnSom: Button
     private var pausadoPeloJogador = false
     private var escolhendo = false
     private val modos = ModoDeJogo.values()
@@ -59,7 +58,9 @@ class TetrisActivity : Activity() {
     private val passo = object : Runnable {
         override fun run() {
             if (escolhendo || pausado || pausadoPeloJogador || jogo.fimDeJogo || velocidade == 0) return
-            depoisDeJogar(jogo.descer(), TipoDeJogada.QUEDA)
+            val lance = jogo.descer()
+            depoisDeJogar(lance, TipoDeJogada.QUEDA)
+            if (lance.moveu && !lance.travou && !jogo.fimDeJogo) voz.falarJa("${jogo.linhaDePouso() - jogo.linha}")
             if (!jogo.fimDeJogo) handler.postDelayed(this, intervalo())
         }
     }
@@ -111,7 +112,6 @@ class TetrisActivity : Activity() {
         raiz.addView(tvStatus, LinearLayout.LayoutParams(MATCH, WRAP))
 
         btnPausar = botao("Pausar", 40) { alternarPausa() }
-        btnSom = botao(rotuloDoSom(), 40) { alternarSom() }
 
         tabuleiro = TabuleiroView(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         raiz.addView(tabuleiro, LinearLayout.LayoutParams(MATCH, 0, 1f))
@@ -119,7 +119,7 @@ class TetrisActivity : Activity() {
         // Logo abaixo da telinha, como no minigame: três botões pequenos lado a lado
         // (começar ou pausar, velocidade, som).
         btnVelocidade = botao(rotuloDaVelocidade(), 44) { alternarVelocidade() }
-        raiz.addView(linha(btnPausar, btnVelocidade, btnSom))
+        raiz.addView(linha(btnPausar, btnVelocidade, botao("Dica", 44) { dizerDica() }))
 
         // Área de jogo, sempre nos mesmos lugares: três setas embaixo à esquerda,
         // "Soltar" em cima delas e o "Girar" sozinho do lado direito.
@@ -226,14 +226,26 @@ class TetrisActivity : Activity() {
         novaPartida(primeira = false)
     }
 
-    private fun rotuloDoSom(): String = if (sons.ligados) "Som: ligado" else "Som: desligado"
-
-    private fun alternarSom() {
-        sons.ligados = !sons.ligados
-        prefs.edit().putBoolean("sons", sons.ligados).apply()
-        btnSom.text = rotuloDoSom()
-        voz.falar(rotuloDoSom())
-        sons.tocar("clique")
+    private fun dizerDica() {
+        if (escolhendo || jogo.fimDeJogo) return
+        if (jogo.tipoAtual == TipoDePeca.BOMBA) {
+            voz.falar("É a bomba. Solte onde houver mais blocos para destruir mais.")
+            return
+        }
+        val d = jogo.dica() ?: return
+        val girar = when (d.girosAMais) {
+            0 -> "Sem girar"
+            1 -> "Gire 1 vez"
+            else -> "Gire ${d.girosAMais} vezes"
+        }
+        val colunas = if (d.primeiraColuna == d.ultimaColuna) "na coluna ${d.primeiraColuna + 1}"
+        else "nas colunas ${d.primeiraColuna + 1} a ${d.ultimaColuna + 1}"
+        val linhas = when (d.linhasFeitas) {
+            0 -> ""
+            1 -> " Faz uma linha."
+            else -> " Faz ${d.linhasFeitas} linhas."
+        }
+        voz.falar("$girar, peça ${jogo.orientacaoDe(d.giros)}, $colunas.$linhas")
     }
 
     private fun alternarPausa() {
