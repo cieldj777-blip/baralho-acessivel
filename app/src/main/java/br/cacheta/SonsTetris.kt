@@ -31,6 +31,7 @@ class SonsTetris(contexto: Context) {
             "clique" to R.raw.tetris_clique,
             "guia" to R.raw.tetris_guia,
             "girar" to R.raw.tetris_girar,
+            "descer" to R.raw.tetris_descer,
             "bloqueado" to R.raw.tetris_bloqueado,
             "travar" to R.raw.tetris_travar,
             "linha" to R.raw.tetris_linha,

@@ -110,6 +110,11 @@ class TetrisActivity : Activity() {
         tabuleiro = TabuleiroView(this).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
         raiz.addView(tabuleiro, LinearLayout.LayoutParams(MATCH, 0, 1f))
 
+        // Logo abaixo da telinha, como no minigame: três botões pequenos lado a lado
+        // (começar ou pausar, velocidade, som).
+        btnVelocidade = botao(rotuloDaVelocidade(), 44) { alternarVelocidade() }
+        raiz.addView(linha(btnPausar, btnVelocidade, btnSom))
+
         // Área de jogo, sempre nos mesmos lugares: três setas embaixo à esquerda,
         // "Soltar" em cima delas e o "Girar" sozinho do lado direito.
         val esquerdaDaTela = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -130,20 +135,11 @@ class TetrisActivity : Activity() {
         areaDeJogo.addView(direitaDaTela, LinearLayout.LayoutParams(0, WRAP, 2f))
         raiz.addView(areaDeJogo, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        // Três botões pequenos no pé da tela.
-        btnVelocidade = botao(rotuloDaVelocidade(), 56) { alternarVelocidade() }
+        // Mais embaixo ainda, bem pequenos.
         raiz.addView(
             linha(
-                btnVelocidade,
-                botao("Ler tabuleiro", 56) { lerTabuleiro() },
-                botao("Dizer peça", 56) { dizerPeca() }
-            )
-        )
-        // Ainda mais embaixo, bem pequenos: pausar, som, nova partida e voltar.
-        raiz.addView(
-            linha(
-                btnPausar,
-                btnSom,
+                botao("Ler tabuleiro", 40) { lerTabuleiro() },
+                botao("Dizer peça", 40) { dizerPeca() },
                 botao("Nova partida", 40) { novaPartida(primeira = false) },
                 botao("Voltar", 40) { finish() }
             )
@@ -262,6 +258,11 @@ class TetrisActivity : Activity() {
                 handler.postDelayed({ guia() }, 120)
                 val colunas = jogo.celulasDaPeca().map { it.second }
                 voz.falar("${jogo.orientacao()}, colunas ${colunas.min() + 1} a ${colunas.max() + 1}.")
+            }
+            TipoDeJogada.QUEDA -> {
+                // som característico de cada descida, no lado da coluna da peça
+                sons.naColuna("descer", jogo.colunaDoCentro(), 1f, 0.8f)
+                if (velocidade == 0) handler.postDelayed({ guia() }, 90)
             }
             else -> {}
         }

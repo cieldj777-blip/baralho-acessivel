@@ -66,6 +66,7 @@ def sequencia(freqs, passo, d, forca=1.0):
 clique = (ruido_filtrado(0.04, 5.0) * np.exp(-t(0.04) * 90) + 0.7 * nota(1400, 0.04))
 salvar("tetris_clique", clique)
 salvar("tetris_guia", nota(523, 0.16, 1.0))
+salvar("tetris_descer", sequencia([380, 300], 0.03, 0.06))
 salvar("tetris_girar", sequencia([700, 940], 0.05, 0.07))
 salvar("tetris_bloqueado", nota(110, 0.16, 1.0, "quadrada"))
 salvar("tetris_travar", junta([(0.0, estalo(0.16, 1.5, 70)), (0.0, 0.4 * nota(160, 0.12))], 0.16))
