@@ -242,7 +242,7 @@ class MainActivity : Activity() {
         btnCompartilhar = botaoAcao("Compartilhar relatório do foco") { compartilharRelatorio() }
 
         btnMenu = botaoAcao("Trocar de jogo") { if (modo == Modo.LOCAL) mostrarMenu() else voltarParaSala() }
-        tvTituloMenu = texto(24f, negrito = true, titulo = true).apply { text = "Escolha o jogo" }
+        tvTituloMenu = texto(24f, negrito = true, titulo = true).apply { text = "Blind Game Collection. Escolha o jogo" }
         val btnCacheta = botaoAcao("Jogar cacheta, com coringa") { iniciarJogo(true) }
         val btnPife = botaoAcao("Jogar pife, sem coringa") { iniciarJogo(false) }
 

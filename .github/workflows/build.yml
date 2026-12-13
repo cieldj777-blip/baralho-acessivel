@@ -44,8 +44,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk cacheta-acessivel.apk
-          gh release create "v0.1-${{ github.run_number }}" cacheta-acessivel.apk \
-            --title "Cacheta Acessível, versão ${{ github.run_number }}" \
-            --notes "APK gerado automaticamente. Baixe o arquivo cacheta-acessivel.apk e instale no celular." \
+          cp app/build/outputs/apk/debug/app-debug.apk blind-game-collection.apk
+          gh release create "v0.1-${{ github.run_number }}" blind-game-collection.apk \
+            --title "Blind Game Collection, versão ${{ github.run_number }}" \
+            --notes "APK gerado automaticamente. Baixe o arquivo blind-game-collection.apk e instale no celular." \
             --latest

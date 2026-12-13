@@ -35,7 +35,7 @@ class Diagnostico {
     fun relatorio(contexto: Context): String {
         val metricas = contexto.resources.displayMetrics
         val texto = StringBuilder()
-        texto.appendLine("Relatório do foco do TalkBack - Cacheta Acessível")
+        texto.appendLine("Relatório do foco do TalkBack - Blind Game Collection")
         texto.appendLine("Aparelho: ${Build.MANUFACTURER} ${Build.MODEL}")
         texto.appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         texto.appendLine("TalkBack: ${versaoDoTalkBack(contexto)}")

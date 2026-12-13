@@ -228,6 +228,10 @@ class TetrisActivity : Activity() {
 
     private fun dizerDica() {
         if (escolhendo || jogo.fimDeJogo) return
+        if (jogo.modo == ModoDeJogo.SEM_DICA) {
+            voz.falar("Neste modo a dica não funciona. Você joga sem ajuda.")
+            return
+        }
         if (jogo.tipoAtual == TipoDePeca.BOMBA) {
             voz.falar("É a bomba. Solte onde houver mais blocos para destruir mais.")
             return

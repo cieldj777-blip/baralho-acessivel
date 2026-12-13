@@ -209,4 +209,10 @@ class TetrisTest {
             }
         }
     }
+
+    @Test
+    fun semDicaNaoDaDica() {
+        assertTrue(Tetris(Random(1), ModoDeJogo.SEM_DICA).dica() == null)
+        assertTrue(Tetris(Random(1), ModoDeJogo.CLASSICO).dica() != null)
+    }
 }

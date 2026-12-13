@@ -31,7 +31,8 @@ enum class TipoDePeca(val nomeFalado: String, val tamanho: Int, val base: List<P
 enum class ModoDeJogo(val nome: String, val explicacao: String) {
     CLASSICO("Clássico", "as sete peças de sempre"),
     BOMBA("Com bomba", "de vez em quando vem uma bomba; quando ela pousa, destrói todos os blocos e a tela fica limpa"),
-    QUADRADOS("Só quadrados", "só vêm peças quadradas, é só ir encaixando")
+    QUADRADOS("Só quadrados", "só vêm peças quadradas, é só ir encaixando"),
+    SEM_DICA("Clássico sem dicas", "as sete peças de sempre, e o botão de dica não funciona")
 }
 
 /** O que aconteceu depois de uma jogada. */
@@ -270,7 +271,7 @@ class Tetris(private val random: Random = Random.Default, val modo: ModoDeJogo =
 
     fun dica(): Dica? {
         if (fimDeJogo) return null
-        if (tipoAtual == TipoDePeca.BOMBA) return null
+        if (tipoAtual == TipoDePeca.BOMBA || modo == ModoDeJogo.SEM_DICA) return null
         val giros = when (tipoAtual) {
             TipoDePeca.O -> 1
             TipoDePeca.I, TipoDePeca.S, TipoDePeca.Z -> 2
