@@ -125,12 +125,12 @@ class TetrisActivity : Activity() {
         // "Soltar" em cima delas e o "Girar" sozinho do lado direito.
         val esquerdaDaTela = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         esquerdaDaTela.addView(
-            linha(botao("Soltar", 72) { if (escolhendo) comecar() else jogar { jogo.soltar() to TipoDeJogada.SOLTAR } })
+            linha(botao("Descer", 72) { if (escolhendo) comecar() else jogar { jogo.descerComPonto() to TipoDeJogada.QUEDA } })
         )
         esquerdaDaTela.addView(
             linha(
                 botao("Esquerda", 110) { if (escolhendo) trocarModo(-1) else jogar { jogo.esquerda() to TipoDeJogada.LADO } },
-                botao("Descer", 110) { if (escolhendo) trocarModo(1) else jogar { jogo.descerComPonto() to TipoDeJogada.QUEDA } },
+                botao("Soltar", 110) { if (escolhendo) trocarModo(1) else jogar { jogo.soltar() to TipoDeJogada.SOLTAR } },
                 botao("Direita", 110) { if (escolhendo) trocarModo(1) else jogar { jogo.direita() to TipoDeJogada.LADO } }
             )
         )
@@ -206,7 +206,7 @@ class TetrisActivity : Activity() {
         atualizar()
         voz.falar(
             "Escolha o modo. " + textoDoModo() +
-                " Descer ou Direita troca de modo, Esquerda volta. Girar ou Começar inicia o jogo."
+                " Soltar ou Direita troca de modo, Esquerda volta. Girar, Descer ou Começar inicia o jogo."
         )
     }
 
@@ -259,6 +259,10 @@ class TetrisActivity : Activity() {
         val (lance, tipo) = acao()
         depoisDeJogar(lance, tipo)
         if (tipo == TipoDeJogada.SOLTAR || tipo == TipoDeJogada.QUEDA) agendarQueda() // recomeça a contagem
+        // ao descer devagar, fala quantas linhas ainda faltam para a peça pousar
+        if (tipo == TipoDeJogada.QUEDA && lance.moveu && !lance.travou) {
+            voz.falarJa("${jogo.linhaDePouso() - jogo.linha}")
+        }
     }
 
     private fun depoisDeJogar(lance: Lance, tipo: TipoDeJogada) {
