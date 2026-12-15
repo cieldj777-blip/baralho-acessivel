@@ -4,8 +4,8 @@ TX = 22050
 rng = np.random.default_rng(7)
 saida = os.path.join(os.path.dirname(__file__), "..", "app", "src", "main", "res", "raw")
 
-def salvar(nome, x):
-    x = x / max(1e-9, np.max(np.abs(x))) * 0.8
+def salvar(nome, x, ganho=1.0):
+    x = x / max(1e-9, np.max(np.abs(x))) * 0.8 * ganho
     dados = (x * 32767).astype("<i2").tobytes()
     with wave.open(os.path.join(saida, nome + ".wav"), "wb") as w:
         w.setnchannels(1); w.setsampwidth(2); w.setframerate(TX); w.writeframes(dados)
@@ -133,19 +133,22 @@ FIM_DESCENDO = [1320, 1175, 1047, 988, 880, 784, 659, 587, 523]
 
 # Buzzer: tudo em onda quadrada seca, bem agudo e curto.
 B = "tetris_buzzer_"
-salvar(B + "clique", bip(2000, .025))
-salvar(B + "guia", bip(1500, .08))
-salvar(B + "girar", fila(bip, [2400, 3000], .035, .03))
-salvar(B + "descer", bip(1800, .025))
-salvar(B + "bloqueado", bip(140, .14))
-salvar(B + "travar", fila(bip, [320, 220], .05, .05))
+# a onda quadrada soa muito mais forte que as outras; baixa o volume
+def salvarB(nome, x):
+    salvar(nome, x, 0.33)
+salvarB(B + "clique", bip(2000, .025))
+salvarB(B + "guia", bip(1500, .08))
+salvarB(B + "girar", fila(bip, [2400, 3000], .035, .03))
+salvarB(B + "descer", bip(1800, .025))
+salvarB(B + "bloqueado", bip(140, .14))
+salvarB(B + "travar", fila(bip, [320, 220], .05, .05))
 for nome, q, passo, base in (("linha", 8, .03, 330), ("linha2", 12, .03, 330), ("linha3", 16, .03, 330), ("quatro", 24, .028, 280)):
-    salvar(B + nome, junta([(0.0, fila(bip, escala(q, base), passo, .03)), (q * passo, bip(110, .12))], q * passo + .2))
-salvar(B + "nivel", fila(bip, [880, 1100, 1320], .1, .09))
-salvar(B + "fim", fila(bip, FIM_DESCENDO, .16, .15))
-salvar(B + "nova", abertura(bip, 2.0))
-salvar(B + "nascer", bip(2600, .015))
-salvar(B + "bomba", np.concatenate([bip(f, .025) for f in np.geomspace(900, 70, 24)]))
+    salvarB(B + nome, junta([(0.0, fila(bip, escala(q, base), passo, .03)), (q * passo, bip(110, .12))], q * passo + .2))
+salvarB(B + "nivel", fila(bip, [880, 1100, 1320], .1, .09))
+salvarB(B + "fim", fila(bip, FIM_DESCENDO, .16, .15))
+salvarB(B + "nova", abertura(bip, 2.0))
+salvarB(B + "nascer", bip(2600, .015))
+salvarB(B + "bomba", np.concatenate([bip(f, .025) for f in np.geomspace(900, 70, 24)]))
 
 # Cristal: sons de sininho, mais suaves.
 C = "tetris_cristal_"
