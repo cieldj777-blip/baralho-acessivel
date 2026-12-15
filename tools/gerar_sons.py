@@ -104,3 +104,64 @@ salvar("tetris_linha", subida(8))
 salvar("tetris_linha2", subida(12))
 salvar("tetris_linha3", subida(16))
 salvar("tetris_quatro", subida(24, 0.028, 196))
+
+
+# ---------- pacotes de sons do Tetris ----------
+def bip(f, d):
+    """Apito seco de onda quadrada, como o buzzer dos aparelhinhos."""
+    tt = t(d)
+    env = np.minimum(1, np.minimum(tt, d - tt) * 600)
+    return 0.8 * np.sign(np.sin(2 * np.pi * f * tt)) * env
+
+def fila(fn, freqs, passo, d):
+    return junta([(i * passo, fn(f, d)) for i, f in enumerate(freqs)], passo * len(freqs) + d + 0.05)
+
+def escala(quantas, base):
+    return [base * 2 ** ((ESCALA[i % 7] + 12 * (i // 7)) / 12) for i in range(quantas)]
+
+NOTAS_DA_ABERTURA = [(659, .2), (494, .1), (523, .1), (587, .2), (523, .1), (494, .1),
+                     (440, .2), (440, .1), (523, .1), (659, .2), (587, .1), (523, .1), (494, .3)]
+
+def abertura(fn, oitava=1.0):
+    partes, inicio = [], 0.0
+    for f, d in NOTAS_DA_ABERTURA:
+        partes.append((inicio, fn(f * oitava, d * 0.9)))
+        inicio += d
+    return junta(partes, inicio + 0.1)
+
+FIM_DESCENDO = [1320, 1175, 1047, 988, 880, 784, 659, 587, 523]
+
+# Buzzer: tudo em onda quadrada seca, bem agudo e curto.
+B = "tetris_buzzer_"
+salvar(B + "clique", bip(2000, .025))
+salvar(B + "guia", bip(1500, .08))
+salvar(B + "girar", fila(bip, [2400, 3000], .035, .03))
+salvar(B + "descer", bip(1800, .025))
+salvar(B + "bloqueado", bip(140, .14))
+salvar(B + "travar", fila(bip, [320, 220], .05, .05))
+for nome, q, passo, base in (("linha", 8, .03, 330), ("linha2", 12, .03, 330), ("linha3", 16, .03, 330), ("quatro", 24, .028, 280)):
+    salvar(B + nome, junta([(0.0, fila(bip, escala(q, base), passo, .03)), (q * passo, bip(110, .12))], q * passo + .2))
+salvar(B + "nivel", fila(bip, [880, 1100, 1320], .1, .09))
+salvar(B + "fim", fila(bip, FIM_DESCENDO, .16, .15))
+salvar(B + "nova", abertura(bip, 2.0))
+salvar(B + "nascer", bip(2600, .015))
+salvar(B + "bomba", np.concatenate([bip(f, .025) for f in np.geomspace(900, 70, 24)]))
+
+# Cristal: sons de sininho, mais suaves.
+C = "tetris_cristal_"
+sinho = lambda f, d: sino(f, d, 1.0)
+salvar(C + "clique", sino(1500, .1, .8))
+salvar(C + "guia", sino(700, .25))
+salvar(C + "girar", fila(sinho, [1000, 1500], .05, .18))
+salvar(C + "descer", sino(800, .08))
+salvar(C + "bloqueado", sino(180, .2))
+salvar(C + "travar", sino(240, .25))
+for nome, q, passo, base in (("linha", 8, .04, 330), ("linha2", 12, .04, 330), ("linha3", 16, .04, 330), ("quatro", 24, .035, 280)):
+    salvar(C + nome, fila(sinho, escala(q, base), passo, .25))
+salvar(C + "nivel", fila(sinho, [523, 659, 784], .12, .35))
+salvar(C + "fim", fila(sinho, [f / 2 for f in FIM_DESCENDO], .2, .5))
+salvar(C + "nova", abertura(sinho))
+salvar(C + "nascer", sino(2000, .06))
+salvar(C + "bomba", junta([(0.0, estalo(0.7, 1.0, 55) * 1.4), (0.0, sino(90, .6))], .8))
+print("pacotes ok")
+

@@ -53,6 +53,9 @@ class TetrisActivity : Activity() {
         get() = prefs.getInt("tetris_cor", 0).coerceIn(0, TEMAS.size - 1)
         set(valor) = prefs.edit().putInt("tetris_cor", valor).apply()
     private var escolhendo = false
+    private var indiceDosSons: Int
+        get() = prefs.getInt("tetris_pacote_de_sons", 0).coerceIn(0, SonsTetris.PACOTES.size - 1)
+        set(valor) = prefs.edit().putInt("tetris_pacote_de_sons", valor).apply()
     private val modos = ModoDeJogo.values()
     private var indiceDoModo: Int
         get() = prefs.getInt("tetris_modo", 0).coerceIn(0, modos.size - 1)
@@ -81,6 +84,7 @@ class TetrisActivity : Activity() {
         voz = Voz(this, diag, prefs.getString("motor", null))
         sons = SonsTetris(this)
         sons.ligados = prefs.getBoolean("sons", true)
+        sons.pacote = indiceDosSons
         setContentView(montarTela())
         escolherModo()
     }
@@ -175,7 +179,7 @@ class TetrisActivity : Activity() {
                 addView(c, LinearLayout.LayoutParams(dp(lado), dp(lado)))
             }
         val cima = botaoRedondo("Descer", lado, BotaoRedondoDrawable.FORMA_CIMA) {
-            if (escolhendo) comecar() else jogar { jogo.descerComPonto() to TipoDeJogada.QUEDA }
+            if (escolhendo) trocarSons() else jogar { jogo.descerComPonto() to TipoDeJogada.QUEDA }
         }
         val esquerda = botaoRedondo("Esquerda", lado, BotaoRedondoDrawable.FORMA_ESQUERDA) {
             if (escolhendo) trocarCor() else jogar { jogo.esquerda() to TipoDeJogada.LADO }
@@ -249,6 +253,13 @@ class TetrisActivity : Activity() {
         tabuleiro.invalidate()
     }
 
+    private fun trocarSons() {
+        indiceDosSons = (indiceDosSons + 1) % SonsTetris.PACOTES.size
+        sons.pacote = indiceDosSons
+        sons.tocar("girar")
+        voz.falarJa("Sons: ${SonsTetris.PACOTES[indiceDosSons]}.")
+    }
+
     private fun trocarCor() {
         indiceDaCor = (indiceDaCor + 1) % TEMAS.size
         aplicarTema()
@@ -283,9 +294,9 @@ class TetrisActivity : Activity() {
         atualizar()
         voz.falar(
             "Escolha como jogar. " + textoDoModo() +
-                " Velocidade: ${nomeDaVelocidade()}. Cor: ${TEMAS[indiceDaCor].nome}." +
-                " Soltar troca o modo, Direita troca a velocidade, Esquerda troca a cor." +
-                " Girar, Descer ou Começar inicia o jogo."
+                " Velocidade: ${nomeDaVelocidade()}. Cor: ${TEMAS[indiceDaCor].nome}. Sons: ${SonsTetris.PACOTES[indiceDosSons]}." +
+                " Soltar troca o modo, Direita a velocidade, Esquerda a cor, Descer os sons." +
+                " Girar ou Começar inicia o jogo."
         )
     }
 
@@ -464,7 +475,7 @@ class TetrisActivity : Activity() {
 
     private fun lerTabuleiro() {
         if (escolhendo) {
-            voz.falar("Escolha como jogar. " + textoDoModo() + " Velocidade: ${nomeDaVelocidade()}. Cor: ${TEMAS[indiceDaCor].nome}.")
+            voz.falar("Escolha como jogar. " + textoDoModo() + " Velocidade: ${nomeDaVelocidade()}. Cor: ${TEMAS[indiceDaCor].nome}. Sons: ${SonsTetris.PACOTES[indiceDosSons]}.")
             return
         }
         voz.falar(
