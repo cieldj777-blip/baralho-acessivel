@@ -41,6 +41,10 @@ class SalaOnline(
 
         @Volatile
         var visto: Long = System.currentTimeMillis()
+
+        /** Passou um tempo sem sinal; esperamos a pessoa voltar em vez de tirá-la da sala. */
+        @Volatile
+        var ausente = false
     }
 
     private val principal = Handler(Looper.getMainLooper())
@@ -64,6 +68,13 @@ class SalaOnline(
 
     @Volatile
     private var conexaoAberta: HttpURLConnection? = null
+
+    /** O aplicativo está em segundo plano neste aparelho (a pessoa foi para outro app). */
+    @Volatile
+    private var emSegundoPlano = false
+
+    @Volatile
+    private var anfitriaoAusente = false
 
     private val jaVistas = LinkedHashSet<String>()
 
@@ -138,8 +149,17 @@ class SalaOnline(
             return
         }
 
-        val amigo = copiaDosAmigos().firstOrNull { it.sid == sid } ?: return
+        val amigo = copiaDosAmigos().firstOrNull { it.sid == sid }
+        if (amigo == null) {
+            // Já foi tirado da sala por ficar muito tempo fora: avisa para não ficar esperando à toa.
+            if (comando == "BATE" || comando == "ACAO") enviarLinha(sid, FORA)
+            return
+        }
         amigo.visto = System.currentTimeMillis()
+        if (amigo.ausente) {
+            amigo.ausente = false
+            avisar("${amigo.nome} voltou.")
+        }
         when (comando) {
             "BATE" -> {}
 
@@ -224,6 +244,14 @@ class SalaOnline(
 
     private fun tratarNoAmigo(linha: String) {
         ultimoSinalDoAnfitriao = System.currentTimeMillis()
+        if (anfitriaoAusente) {
+            anfitriaoAusente = false
+            avisar("O anfitrião voltou.")
+        }
+        if (linha == FORA) {
+            principal.post { ouvinte.aoPerderASala("Você ficou fora por tempo demais e saiu da sala.") }
+            return
+        }
         if (linha == Protocolo.CHEIA) {
             principal.post { ouvinte.aoFalharAoConectar("A sala já está cheia, ou o jogo já começou.") }
             return
@@ -388,9 +416,28 @@ class SalaOnline(
         }
     }
 
+    /**
+     * Chamado quando a pessoa sai do aplicativo ou volta para ele. Em segundo plano o Android pode
+     * congelar a conexão, então esse tempo não conta como queda; ao voltar, reconecta na hora.
+     */
+    fun definirSegundoPlano(valor: Boolean) {
+        emSegundoPlano = valor
+        if (!valor && !encerrado) {
+            val agora = System.currentTimeMillis()
+            ultimoSinalDoAnfitriao = agora
+            for (amigo in copiaDosAmigos()) amigo.visto = agora
+            try {
+                conexaoAberta?.disconnect() // a conexão antiga pode estar morta; a escuta abre outra
+            } catch (e: Exception) {
+            }
+            if (!souAnfitriao && entrou) enviarLinha(CAIXA_DO_ANFITRIAO, "$meuSid|BATE|")
+        }
+    }
+
     /** Sinais de vida: cada lado avisa que está ali, e percebe quando o outro some. */
     private fun vigiar() {
         Thread {
+            var volta = 0
             while (!encerrado) {
                 try {
                     Thread.sleep(5000)
@@ -398,17 +445,30 @@ class SalaOnline(
                     return@Thread
                 }
                 if (encerrado) return@Thread
+                volta++
+                if (emSegundoPlano) continue
                 val agora = System.currentTimeMillis()
                 if (souAnfitriao) {
                     for (amigo in copiaDosAmigos()) {
-                        enviarLinha(amigo.sid, "BATE")
-                        if (agora - amigo.visto > TEMPO_SEM_SINAL) removerAmigo(amigo)
+                        val silencio = agora - amigo.visto
+                        // para quem sumiu, manda sinal só de vez em quando, para não encher a caixa dele
+                        if (silencio < TEMPO_SEM_SINAL || volta % 6 == 0) enviarLinha(amigo.sid, "BATE")
+                        if (silencio > TEMPO_DE_ESPERA) {
+                            removerAmigo(amigo)
+                        } else if (silencio > TEMPO_SEM_SINAL && !amigo.ausente) {
+                            amigo.ausente = true
+                            avisar("${amigo.nome} está ausente. Aguardando a volta.")
+                        }
                     }
                 } else if (entrou) {
                     enviarLinha(CAIXA_DO_ANFITRIAO, "$meuSid|BATE|")
-                    if (agora - ultimoSinalDoAnfitriao > TEMPO_SEM_SINAL) {
+                    val silencio = agora - ultimoSinalDoAnfitriao
+                    if (silencio > TEMPO_DE_ESPERA) {
                         principal.post { ouvinte.aoPerderASala("A conexão com a sala foi perdida.") }
                         return@Thread
+                    } else if (silencio > TEMPO_SEM_SINAL && !anfitriaoAusente) {
+                        anfitriaoAusente = true
+                        avisar("O anfitrião está ausente. Aguardando a volta.")
                     }
                 }
             }
@@ -456,6 +516,10 @@ class SalaOnline(
     companion object {
         private const val CAIXA_DO_ANFITRIAO = "anfitriao"
         private const val TEMPO_SEM_SINAL = 25000L
+
+        /** Quanto tempo esperar alguém que sumiu antes de tirá-lo da sala (3 minutos). */
+        private const val TEMPO_DE_ESPERA = 180000L
+        private const val FORA = "FORA"
 
         /** Sem letras e números fáceis de confundir (0, O, 1, I). */
         private const val ALFABETO_DO_CODIGO = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"

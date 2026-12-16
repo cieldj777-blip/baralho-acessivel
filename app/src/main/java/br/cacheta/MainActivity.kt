@@ -35,6 +35,7 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import br.cacheta.regras.Acao
 import br.cacheta.regras.Carta
 import br.cacheta.regras.Computador
@@ -89,6 +90,11 @@ class MainActivity : Activity() {
     private lateinit var tvStatus: TextView
     private lateinit var tvCoringa: TextView
     private lateinit var tvMesa: TextView
+    private lateinit var mesaVisual: LinearLayout
+    private lateinit var cartaBolo: TextView
+    private lateinit var cartaDescarte: TextView
+    private lateinit var cartaDoCoringa: TextView
+    private lateinit var espacoDoCoringa: View
     private lateinit var tvAdversarios: List<TextView>
     private lateinit var tvMeusJogos: TextView
     private lateinit var tvTituloMao: TextView
@@ -149,6 +155,16 @@ class MainActivity : Activity() {
         mostrarMenu()
     }
 
+    override fun onPause() {
+        (sala as? SalaOnline)?.definirSegundoPlano(true)
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        (sala as? SalaOnline)?.definirSegundoPlano(false)
+    }
+
     override fun onDestroy() {
         pararBluetooth()
         handler.removeCallbacksAndMessages(null)
@@ -191,6 +207,37 @@ class MainActivity : Activity() {
 
     // ---------- montagem da tela ----------
 
+    private fun cartaDesenhada(): TextView =
+        TextView(this).apply {
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            typeface = Typeface.DEFAULT_BOLD
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+
+    /** Desenha uma carta de frente (ou o lugar vazio) no espaço da mesa. */
+    private fun pintarCarta(vista: TextView, carta: Carta?, destaque: Boolean = false) {
+        if (carta == null) {
+            definir(vista, "vazio")
+            vista.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            vista.setTextColor(COR_TEXTO)
+            vista.background = fundo(Color.TRANSPARENT, COR_BORDA, 2)
+            return
+        }
+        vista.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+        definir(vista, "${rotuloDoValor(carta.valor)}\n${simboloDoNaipe(carta.naipe)}")
+        val vermelho = carta.naipe == Naipe.OUROS || carta.naipe == Naipe.COPAS
+        vista.setTextColor(if (vermelho) COR_VERMELHO else Color.BLACK)
+        vista.background = fundo(Color.WHITE, if (destaque) COR_CORINGA else COR_BORDA, if (destaque) 4 else 2)
+    }
+
+    private fun pintarBolo(vista: TextView, quantidade: Int) {
+        vista.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+        definir(vista, quantidade.toString())
+        vista.setTextColor(Color.WHITE)
+        vista.background = fundo(COR_BOTAO, Color.WHITE, 3)
+    }
+
     private fun montarTela(): View {
         val conteudo = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -215,6 +262,30 @@ class MainActivity : Activity() {
         tvStatus = texto(20f, negrito = true)
         tvCoringa = texto()
         tvMesa = texto()
+
+        // Para quem enxerga: o bolo, o descarte e o coringa desenhados como cartas.
+        // O leitor de tela ignora, porque já lê o texto da mesa.
+        cartaBolo = cartaDesenhada()
+        cartaDescarte = cartaDesenhada()
+        cartaDoCoringa = cartaDesenhada()
+        fun espaco(legenda: String, carta: TextView): LinearLayout =
+            LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER_HORIZONTAL
+                addView(texto(14f).apply { text = legenda; gravity = Gravity.CENTER })
+                addView(carta, LinearLayout.LayoutParams(dp(72), dp(104)))
+            }
+        espacoDoCoringa = espaco("Coringa", cartaDoCoringa)
+        mesaVisual = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            val margens = LinearLayout.LayoutParams(WRAP, WRAP).apply { setMargins(dp(10), 0, dp(10), 0) }
+            addView(espaco("Bolo", cartaBolo), margens)
+            addView(espaco("Descarte", cartaDescarte), margens)
+            addView(espacoDoCoringa, margens)
+            visibility = View.GONE
+        }
         tvAdversarios = List(3) { texto() }
         tvMeusJogos = texto()
         tvTituloMao = texto(20f, negrito = true, titulo = true).apply { text = "Suas cartas" }
@@ -276,7 +347,7 @@ class MainActivity : Activity() {
         telaBluetooth.visibility = View.GONE
 
         telaDeJogo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        for (item in listOf(tvStatus, tvCoringa, tvMesa) + tvAdversarios + listOf(tvMeusJogos, tvTituloMao, gridMao, rolagemLeque)) {
+        for (item in listOf(tvStatus, tvCoringa, tvMesa, mesaVisual) + tvAdversarios + listOf(tvMeusJogos, tvTituloMao, gridMao, rolagemLeque)) {
             telaDeJogo.addView(item, LinearLayout.LayoutParams(MATCH, WRAP))
         }
         for (botao in listOf(btnComprar, btnPegar, btnBaixar, btnDescartar, btnNova, btnMenu, btnDiag, btnCompartilhar)) {
@@ -950,6 +1021,9 @@ class MainActivity : Activity() {
         override fun aoAvisar(texto: String) {
             if (telaDeJogo.visibility == View.VISIBLE) {
                 diag.registrar("bluetooth (durante o jogo): $texto")
+                // durante a partida, fala e mostra na tela: quem enxerga também precisa saber
+                voz.falar(texto)
+                Toast.makeText(this@MainActivity, texto, Toast.LENGTH_LONG).show()
             } else {
                 dizer(texto)
             }
@@ -1252,6 +1326,14 @@ class MainActivity : Activity() {
             tvMesa,
             "Descarte: ${topo?.nomeFalado ?: "vazio"}. Bolo: ${plural(v.cartasNoBolo, "carta", "cartas")}."
         )
+        val desenhar = usarLeque()
+        visivel(mesaVisual, desenhar)
+        if (desenhar) {
+            pintarBolo(cartaBolo, v.cartasNoBolo)
+            pintarCarta(cartaDescarte, topo)
+            visivel(espacoDoCoringa, coringa != null)
+            if (coringa != null) pintarCarta(cartaDoCoringa, coringa, destaque = true)
+        }
         val total = v.nomes.size
         for (k in 0 until tvAdversarios.size) {
             val tv = tvAdversarios[k]
