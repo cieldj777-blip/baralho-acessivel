@@ -50,6 +50,8 @@ import br.cacheta.rede.Protocolo
 import br.cacheta.rede.Online
 import br.cacheta.rede.SalaBluetooth
 import br.cacheta.rede.SalaDeJogo
+import br.cacheta.rede.Amigos
+import br.cacheta.rede.Convites
 import br.cacheta.rede.SalaOnline
 import kotlin.random.Random
 
@@ -136,6 +138,16 @@ class MainActivity : Activity() {
     private lateinit var btnDiagBt: Button
     private lateinit var btnCompartilharBt: Button
     private var sala: SalaDeJogo? = null
+
+    // amigos e convites (jogo online)
+    private lateinit var amigos: Amigos
+    private var convites: Convites? = null
+    private var conviteAberto = false
+    private lateinit var areaCadastroAmigos: LinearLayout
+    private lateinit var tvMeuCodigo: TextView
+    private lateinit var etCodigoAmigo: EditText
+    private lateinit var etApelidoAmigo: EditText
+    private lateinit var listaDeAmigos: LinearLayout
     private var online = false
     private var codigoDaSala = ""
     private var conectando = false
@@ -148,6 +160,8 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val prefsDoJogo = getSharedPreferences("cacheta", MODE_PRIVATE)
+        amigos = Amigos({ prefsDoJogo.getString("amigos", "") ?: "" }, { prefsDoJogo.edit().putString("amigos", it).apply() })
         voz = Voz(this, diag, getSharedPreferences("cacheta", MODE_PRIVATE).getString("motor", null))
         sons = Sons(this)
         sons.ligados = getSharedPreferences("cacheta", MODE_PRIVATE).getBoolean("sons", true)
@@ -157,12 +171,18 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         (sala as? SalaOnline)?.definirSegundoPlano(true)
+        convites?.parar()
+        convites = null
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
         (sala as? SalaOnline)?.definirSegundoPlano(false)
+        if (convites == null) {
+            convites = Convites(Online.URL_DO_BANCO, meuCodigoDeAmigo(), ::aoReceberConvite) { diag.registrar(it) }
+                .also { it.iniciar() }
+        }
     }
 
     override fun onDestroy() {
@@ -540,6 +560,45 @@ class MainActivity : Activity() {
             minimumHeight = dp(56)
         }
         btnEntrarOnline = botaoAcao("Entrar na sala") { entrarOnline() }
+
+        // Amigos: código próprio para passar, cadastro de amigos e, na sala, o botão de chamar.
+        val tvTituloAmigos = texto(20f, negrito = true, titulo = true).apply { text = "Amigos" }
+        tvMeuCodigo = texto()
+        atualizarTextoDoMeuCodigo()
+        val btnCompartilharCodigo = botaoAcao("Compartilhar meu código de amigo") { compartilharMeuCodigo() }
+        etCodigoAmigo = EditText(this).apply {
+            hint = "Código do amigo"
+            setHintTextColor(Color.parseColor("#BDBDBD"))
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+            imeOptions = EditorInfo.IME_ACTION_NEXT
+            maxLines = 1
+            filters = arrayOf(InputFilter.LengthFilter(Amigos.TAMANHO_DO_CODIGO))
+            minimumHeight = dp(56)
+        }
+        etApelidoAmigo = EditText(this).apply {
+            hint = "Nome do amigo"
+            setHintTextColor(Color.parseColor("#BDBDBD"))
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f)
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS
+            imeOptions = EditorInfo.IME_ACTION_DONE
+            maxLines = 1
+            filters = arrayOf(InputFilter.LengthFilter(20))
+            minimumHeight = dp(56)
+        }
+        val btnAdicionarAmigo = botaoAcao("Adicionar amigo") { adicionarAmigo() }
+        areaCadastroAmigos = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(tvTituloAmigos)
+            addView(tvMeuCodigo)
+            addView(btnCompartilharCodigo)
+            addView(etCodigoAmigo, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(etApelidoAmigo, LinearLayout.LayoutParams(MATCH, WRAP))
+            addView(btnAdicionarAmigo)
+        }
+        listaDeAmigos = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         btnBuscar = botaoAcao("Buscar amigo") { buscarAmigo() }
 
         val tvTituloLista = texto(20f, negrito = true, titulo = true).apply { text = "Aparelhos encontrados" }
@@ -574,6 +633,8 @@ class MainActivity : Activity() {
             addView(btnBuscar)
             addView(etCodigo, LinearLayout.LayoutParams(MATCH, WRAP))
             addView(btnEntrarOnline)
+            addView(areaCadastroAmigos)
+            addView(listaDeAmigos)
             addView(areaBusca)
             addView(tvSala)
             addView(tvMensagem)
@@ -613,6 +674,9 @@ class MainActivity : Activity() {
         visivel(btnBuscar, !online)
         visivel(etCodigo, online)
         visivel(btnEntrarOnline, online)
+        visivel(areaCadastroAmigos, online)
+        visivel(listaDeAmigos, online)
+        atualizarListaDeAmigos()
         visivel(areaBusca, false)
         visivel(tvSala, false)
         visivel(tvMensagem, false)
@@ -637,6 +701,8 @@ class MainActivity : Activity() {
         visivel(btnBuscar, false)
         visivel(etCodigo, false)
         visivel(btnEntrarOnline, false)
+        visivel(areaCadastroAmigos, false)
+        visivel(listaDeAmigos, false)
         visivel(areaBusca, true)
         visivel(tvSala, false)
         visivel(tvMensagem, false)
@@ -658,9 +724,120 @@ class MainActivity : Activity() {
         visivel(btnTeste, true)
         visivel(btnSairBt, true)
         val anfitriao = sala?.souAnfitriao == true
+        visivel(areaCadastroAmigos, false)
+        visivel(listaDeAmigos, online && anfitriao)
+        atualizarListaDeAmigos()
         visivel(btnModo, anfitriao)
         visivel(btnComecar, anfitriao)
         definir(btnModo, rotuloDoModo())
+    }
+
+    // ---------- amigos e convites ----------
+
+    private fun meuCodigoDeAmigo(): String {
+        val prefs = getSharedPreferences("cacheta", MODE_PRIVATE)
+        val atual = prefs.getString("codigo_de_amigo", null)
+        if (!atual.isNullOrEmpty()) return atual
+        val novo = Amigos.gerarCodigo()
+        prefs.edit().putString("codigo_de_amigo", novo).apply()
+        return novo
+    }
+
+    private fun atualizarTextoDoMeuCodigo() {
+        val codigo = meuCodigoDeAmigo()
+        tvMeuCodigo.text = "Seu código de amigo: $codigo. Passe para um amigo adicionar você, ou adicione o código dele abaixo."
+        tvMeuCodigo.contentDescription =
+            "Seu código de amigo: ${codigo.toList().joinToString(", ")}. Passe para um amigo adicionar você, ou adicione o código dele abaixo."
+    }
+
+    private fun compartilharMeuCodigo() {
+        val envio = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, "Meu código de amigo no Blind Game Collection: ${meuCodigoDeAmigo()}. Adicione para eu poder chamar você para jogar.")
+        }
+        startActivity(Intent.createChooser(envio, "Compartilhar meu código"))
+    }
+
+    private fun adicionarAmigo() {
+        val nome = Protocolo.limparNome(etApelidoAmigo.text.toString())
+        val erro = amigos.adicionar(etCodigoAmigo.text.toString(), etApelidoAmigo.text.toString(), meuCodigoDeAmigo())
+        if (erro != null) {
+            dizer(erro)
+            return
+        }
+        etCodigoAmigo.setText("")
+        etApelidoAmigo.setText("")
+        atualizarListaDeAmigos()
+        dizer("Amigo adicionado: $nome.")
+    }
+
+    /** Na sala (como anfitrião) cada amigo tem um botão de chamar; fora dela, um de remover. */
+    private fun atualizarListaDeAmigos() {
+        listaDeAmigos.removeAllViews()
+        val chamando = sala?.souAnfitriao == true
+        for (a in amigos.lista()) {
+            val botao = if (chamando) {
+                botaoAcao("Chamar ${a.nome} para jogar") { chamarAmigo(a) }
+            } else {
+                botaoAcao("Remover o amigo ${a.nome}") { removerAmigo(a) }
+            }
+            listaDeAmigos.addView(botao)
+        }
+    }
+
+    private fun removerAmigo(a: Amigos.Amigo) {
+        amigos.remover(a.codigo)
+        atualizarListaDeAmigos()
+        dizer("Amigo removido: ${a.nome}.")
+    }
+
+    private fun chamarAmigo(a: Amigos.Amigo) {
+        val sala = codigoDaSala
+        if (sala.isEmpty()) {
+            dizer("A sala ainda não foi criada.")
+            return
+        }
+        dizer("Enviando o convite para ${a.nome}.")
+        Convites.enviar(Online.URL_DO_BANCO, a.codigo, nomeEscolhido(), meuCodigoDeAmigo(), sala) { ok ->
+            dizer(
+                if (ok) "Convite enviado para ${a.nome}. Ele precisa estar com o jogo aberto para receber."
+                else "Não consegui enviar o convite. Confira a internet."
+            )
+        }
+    }
+
+    private fun aoReceberConvite(nome: String, codigoDoAmigo: String, salaConvidada: String) {
+        if (conviteAberto) return
+        if (telaDeJogo.visibility == View.VISIBLE || sala != null || conectando) {
+            val texto = "$nome chamou você para jogar. Termine o que está fazendo e peça para ele chamar de novo."
+            voz.falar(texto)
+            Toast.makeText(this, texto, Toast.LENGTH_LONG).show()
+            return
+        }
+        conviteAberto = true
+        voz.falar("$nome chamou você para jogar. Quer entrar na sala?")
+        AlertDialog.Builder(this)
+            .setTitle("$nome chamou você para jogar")
+            .setMessage("Entrar na sala dele agora?")
+            .setPositiveButton("Entrar") { _, _ ->
+                conviteAberto = false
+                aceitarConvite(nome, codigoDoAmigo, salaConvidada)
+            }
+            .setNegativeButton("Agora não") { _, _ -> conviteAberto = false }
+            .setOnCancelListener { conviteAberto = false }
+            .show()
+    }
+
+    private fun aceitarConvite(nome: String, codigoDoAmigo: String, salaConvidada: String) {
+        amigos.adicionar(codigoDoAmigo, nome, meuCodigoDeAmigo()) // quem me chamou vira meu amigo
+        if (!(online && telaBluetooth.visibility == View.VISIBLE)) abrirOnline()
+        etCodigo.setText(salaConvidada)
+        if (etNome.text.toString().trim().isEmpty()) {
+            dizer("Digite o seu nome e toque em entrar na sala.")
+            focar(etNome)
+        } else {
+            entrarOnline()
+        }
     }
 
     private fun rotuloDoModo(): String =
