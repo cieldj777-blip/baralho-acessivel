@@ -6,11 +6,11 @@ import kotlin.random.Random
 enum class TipoDePeca(val nomeFalado: String, val tamanho: Int, val base: List<Pair<Int, Int>>) {
     I("barra", 4, listOf(1 to 0, 1 to 1, 1 to 2, 1 to 3)),
     O("quadrado", 2, listOf(0 to 0, 0 to 1, 1 to 0, 1 to 1)),
-    T("T", 3, listOf(0 to 1, 1 to 0, 1 to 1, 1 to 2)),
-    S("S", 3, listOf(0 to 1, 0 to 2, 1 to 0, 1 to 1)),
-    Z("Z", 3, listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2)),
-    J("J", 3, listOf(0 to 0, 1 to 0, 1 to 1, 1 to 2)),
-    L("L", 3, listOf(0 to 2, 1 to 0, 1 to 1, 1 to 2)),
+    T("pirâmide", 3, listOf(0 to 1, 1 to 0, 1 to 1, 1 to 2)),
+    S("zigue-zague direito", 3, listOf(0 to 1, 0 to 2, 1 to 0, 1 to 1)),
+    Z("zigue-zague esquerdo", 3, listOf(0 to 0, 0 to 1, 1 to 1, 1 to 2)),
+    J("gancho esquerdo", 3, listOf(0 to 0, 1 to 0, 1 to 1, 1 to 2)),
+    L("gancho direito", 3, listOf(0 to 2, 1 to 0, 1 to 1, 1 to 2)),
     /** Só existe no modo com bomba: uma célula só, que destrói tudo ao pousar. */
     BOMBA("bomba", 1, listOf(0 to 0));
 
