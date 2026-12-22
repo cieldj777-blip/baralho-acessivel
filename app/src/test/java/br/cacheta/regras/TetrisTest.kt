@@ -211,6 +211,33 @@ class TetrisTest {
     }
 
     @Test
+    fun dicaSeguidaComAPecaJaLongeDoTopoFazAsLinhasPrometidas() {
+        for (descidas in listOf(0, 4, 8)) {
+            for (semente in 1..15) {
+                val jogo = Tetris(Random(semente))
+                var jogadas = 0
+                while (!jogo.fimDeJogo && jogadas < 60) {
+                    jogadas++
+                    repeat(descidas) { if (!jogo.fimDeJogo) jogo.descer() }
+                    if (jogo.fimDeJogo) break
+                    val d = jogo.dica()!!
+                    repeat(d.girosAMais) { jogo.girar() }
+                    var guarda = 30
+                    while (guarda-- > 0) {
+                        val minima = jogo.celulasDaPeca().minOf { it.second }
+                        if (minima == d.primeiraColuna) break
+                        val r = if (minima < d.primeiraColuna) jogo.direita() else jogo.esquerda()
+                        if (!r.moveu) break
+                    }
+                    val antes = jogo.linhas
+                    jogo.soltar()
+                    assertEquals(d.linhasFeitas, jogo.linhas - antes)
+                }
+            }
+        }
+    }
+
+    @Test
     fun semDicaNaoDaDica() {
         assertTrue(Tetris(Random(1), ModoDeJogo.SEM_DICA).dica() == null)
         assertTrue(Tetris(Random(1), ModoDeJogo.CLASSICO).dica() != null)

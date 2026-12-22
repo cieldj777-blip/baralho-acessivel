@@ -122,21 +122,25 @@ class Tetris(private val random: Random = Random.Default, val modo: ModoDeJogo =
         return Lance(true)
     }
 
+    /** Para onde a peça iria ao girar a partir de (giros, linha, coluna), empurrando para os lados ou para baixo. Null se não dá. */
+    private fun giroPossivel(g: Int, l: Int, c: Int): Triple<Int, Int, Int>? {
+        val novo = (g + 1) % 4
+        for (abaixo in intArrayOf(0, 1)) {
+            for (empurrao in intArrayOf(0, -1, 1, -2, 2)) {
+                if (!colide(tipoAtual, novo, l + abaixo, c + empurrao)) return Triple(novo, l + abaixo, c + empurrao)
+            }
+        }
+        return null
+    }
+
     /** Gira no sentido horário, empurrando um pouco para os lados (ou para baixo) se a peça estiver encostada. */
     fun girar(): Lance {
         if (fimDeJogo || tipoAtual == TipoDePeca.O || tipoAtual == TipoDePeca.BOMBA) return Lance(false)
-        val novo = (giros + 1) % 4
-        for (abaixo in intArrayOf(0, 1)) {
-            for (empurrao in intArrayOf(0, -1, 1, -2, 2)) {
-                if (!colide(tipoAtual, novo, linha + abaixo, coluna + empurrao)) {
-                    giros = novo
-                    linha += abaixo
-                    coluna += empurrao
-                    return Lance(true)
-                }
-            }
-        }
-        return Lance(false)
+        val r = giroPossivel(giros, linha, coluna) ?: return Lance(false)
+        giros = r.first
+        linha = r.second
+        coluna = r.third
+        return Lance(true)
     }
 
     /** Desce uma linha. Se não der, a peça trava no lugar. */
@@ -272,21 +276,27 @@ class Tetris(private val random: Random = Random.Default, val modo: ModoDeJogo =
     fun dica(): Dica? {
         if (fimDeJogo) return null
         if (tipoAtual == TipoDePeca.BOMBA || modo == ModoDeJogo.SEM_DICA) return null
-        val giros = when (tipoAtual) {
-            TipoDePeca.O -> 1
-            TipoDePeca.I, TipoDePeca.S, TipoDePeca.Z -> 2
-            else -> 4
-        }
         var melhor: Dica? = null
         var melhorNota = Double.NEGATIVE_INFINITY
-        for (g in 0 until giros) {
-            val celulas0 = tipoAtual.celulas(g)
-            val l0 = -celulas0.minOf { it.first }
-            for (c in -3 until COLUNAS) {
-                if (colide(tipoAtual, g, l0, c)) continue
-                var l = l0
-                while (!colide(tipoAtual, g, l + 1, c)) l++
-                val cel = posicoes(tipoAtual, g, l, c)
+        // Só vale o que dá para fazer de verdade a partir de onde a peça está agora:
+        // girar k vezes aqui mesmo, andar de lado na linha em que ela estiver e soltar.
+        var g = giros
+        var l = linha
+        var c = coluna
+        val maxGiros = if (tipoAtual == TipoDePeca.O) 1 else 4
+        for (k in 0 until maxGiros) {
+            if (k > 0) {
+                val r = giroPossivel(g, l, c) ?: break
+                g = r.first; l = r.second; c = r.third
+            }
+            var esq = c
+            while (!colide(tipoAtual, g, l, esq - 1)) esq--
+            var dir = c
+            while (!colide(tipoAtual, g, l, dir + 1)) dir++
+            for (col in esq..dir) {
+                var pouso = l
+                while (!colide(tipoAtual, g, pouso + 1, col)) pouso++
+                val cel = posicoes(tipoAtual, g, pouso, col)
                 val copia = Array(LINHAS) { grade[it].clone() }
                 for ((pl, pc) in cel) copia[pl][pc] = 1
                 val completas = (0 until LINHAS).filter { r -> copia[r].all { it != 0 } }
@@ -296,7 +306,7 @@ class Tetris(private val random: Random = Random.Default, val modo: ModoDeJogo =
                 if (nota > melhorNota) {
                     melhorNota = nota
                     val cols = cel.map { it.second }
-                    melhor = Dica(((g - this.giros) % 4 + 4) % 4, g, cols.min(), cols.max(), completas.size)
+                    melhor = Dica(k, g, cols.min(), cols.max(), completas.size)
                 }
             }
         }
